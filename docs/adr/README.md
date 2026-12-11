@@ -17,3 +17,4 @@
 | [013](ADR-013-verification-engines.md) | Verification engines and certificates | Accepted |
 | [014](ADR-014-telemetry.md) | `tracing` in libraries, subscribers only in binaries | Accepted |
 | [015](ADR-015-determinism.md) | Determinism: Fx hashing, seeded RNG streams, fixed reductions | Accepted |
+| [016](ADR-016-egraph.md) | eda-egraph: equality saturation on AIG windows with egg | Accepted |

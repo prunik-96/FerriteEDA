@@ -23,7 +23,8 @@ Every row names the module that implements it.
 |---|---|---|---|---|
 | Structural hashing with canonical fanin order | `O(1)` expected per `and` | ≈ 45 B/node SoA + ≈ 16–24 B/node hash entry | Kuehlmann & Krohm, DAC 1997; ABC `Aig_And` | `aig` |
 | Two-level AND minimisation (contradiction, idempotence, subsumption, resolution, substitution) | `O(1)` per `and` | — | Brummayer & Biere, MEMICS 2006 | `aig` |
-| Choice classes (union of functionally equal nodes, cycle check) | `O(level window)` per `add_choice` | 2 × `u32` per node | Chatterjee, Mishchenko, Brayton et al., ICCAD 2005 | `aig` |
+| Choice classes (union of functionally equal nodes); cycle check with fanins followed through classes, both directions | `O(choice-closed fanin cones)` per `add_choice` | 2 × `u32` per node | Chatterjee, Mishchenko, Brayton et al., ICCAD 2005; ABC `Dch_ObjCheckTfi` | `aig` |
+| Acyclicity with each choice class as one node (in `check`) | `O(n)` iterative DFS | `O(n)` | — | `aig` |
 | Fanout lists (intrusive doubly linked per edge) | `O(1)` insert/remove | 3 × `u32` per edge | ABC `Aig_ObjAddFanout` | `aig` |
 | `replace(old, new)` with in-place rehash and cascading merges | `O(Σ fanouts of replaced nodes + level propagation)` | `O(changed)` worklist | ABC `Aig_ObjReplace` | `aig` |
 | Dangling-node removal, compaction with remap | `O(n)` | `O(n)` remap | — | `aig` |
@@ -76,3 +77,21 @@ Every row names the module that implements it.
 | Counterexample replay, VCD export | `O(frames · n)` | `O(frames · n)` bits | IEEE 1364-2005 §18 (VCD) | `trace` |
 | Structural CDC (2-flop synchronisers, reconvergence) and RDC | `O(L · |cone|)` | `O(n)` | Cummings, SNUG 2008 | `cdc` |
 | Random function-preserving rewrites, single fault injection | `O(n)` | `O(n)` | test methodology (EPFL suite, Amarù et al., IWLS 2015) | `mutate` |
+
+## eda-egraph
+
+`E` = e-nodes of a window's e-graph (≤ the node limit, 4,000 by default),
+`k` = window leaves (≤ 16), `W = ⌈2^k / 64⌉` truth-table words.
+
+| Algorithm | Time | Memory | Source | Module |
+|---|---|---|---|---|
+| Window growth: interior (nodes used only inside), then shared nodes, best leaf by (new leaves, level) | `O(window · leaves)` per window | `O(n)` marks | reconvergence-driven cuts as in ABC `Abc_NodeFindCut` (`abcReconv.c`) | `window` |
+| Equality saturation, backoff scheduler, node/iteration limits | `O(iterations · e-matching)`, bounded by `E` | `O(E)` | Willsey et al., *egg*, POPL 2021 | `lib`, `rules` |
+| Truth-table e-class analysis: merge check, functional merging of equal-function classes | `O(W)` per e-node and merge | `O(classes · W)` words | e-class analyses (Willsey et al.); functional reduction (Mishchenko et al., *FRAIGs*, 2005) | `tt` |
+| Rule soundness check (both sides as truth tables) | `O(rules · W)` | — | — | `rules` (tests) |
+| Depth / area tree extraction: Knuth's generalisation of Dijkstra | `O(E log E)` | `O(E)` | Knuth, IPL 1977 | `extract` |
+| Randomised area extraction (seeded noise) | `O(E log E)` each | `O(E)` | E-Syn pool extraction, Chen et al., DAC 2024 | `extract` |
+| Candidate rebuild with strash; exact ANDs and arrival-time depth | `O(candidate)` | `O(candidate)` | — | `extract`, `cost` |
+| Window check: candidate composed with shared nodes vs cone, exhaustive simulation | `O(cone · W)` | `O(cone · W)` | — | `lib` |
+| Splice-time exact gain: new nodes vs MFFC with the new nodes in place, graph levels | `O(candidate + MFFC)` | `O(MFFC)` | DAG-aware gain accounting (Mishchenko, Chatterjee, Brayton, DAC 2006; ABC `Dar_LibEval`) | `lib` |
+

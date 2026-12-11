@@ -20,6 +20,11 @@ url = "https://raw.githubusercontent.com/zcash/rust-ecosystem/main/supply-chain/
 version = "1.1.5"
 criteria = "safe-to-deploy"
 
+[[exemptions.allocator-api2]]
+version = "0.2.22"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
+
 [[exemptions.anstyle]]
 version = "1.0.15"
 criteria = "safe-to-run"
@@ -30,7 +35,8 @@ criteria = "safe-to-deploy"
 
 [[exemptions.autocfg]]
 version = "1.5.1"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run: now also a build dependency of num-traits, num-integer and num-bigint under egg (ADR-016)."
 
 [[exemptions.bit-vec]]
 version = "0.10.2"
@@ -38,7 +44,8 @@ criteria = "safe-to-run"
 
 [[exemptions.bitflags]]
 version = "2.13.2"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run: now also a run-time dependency through egg (ADR-016)."
 
 [[exemptions.borsh]]
 version = "1.9.0"
@@ -104,13 +111,24 @@ criteria = "safe-to-deploy"
 version = "0.8.23"
 criteria = "safe-to-deploy"
 
+[[exemptions.egg]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+notes = "egg, the e-graph library of eda-egraph (ADR-016); no imported audit covers it."
+
 [[exemptions.either]]
 version = "1.19.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.env_logger]]
+version = "0.9.0"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version. Imported delta audits cover 0.9.0 to 0.9.3."
+
 [[exemptions.equivalent]]
 version = "1.0.3"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run: now also a run-time dependency through egg (ADR-016)."
 
 [[exemptions.fastrand]]
 version = "2.5.0"
@@ -119,6 +137,16 @@ criteria = "safe-to-run"
 [[exemptions.find-msvc-tools]]
 version = "0.1.18"
 criteria = "safe-to-deploy"
+
+[[exemptions.futures-task]]
+version = "0.3.21"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.futures-util]]
+version = "0.3.21"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
 
 [[exemptions.getrandom]]
 version = "0.4.4"
@@ -129,16 +157,23 @@ version = "2.7.1"
 criteria = "safe-to-run"
 
 [[exemptions.hashbrown]]
+version = "0.14.2"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version. Imported delta audits cover 0.14.2 to 0.15.5."
+
+[[exemptions.hashbrown]]
 version = "0.16.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.hashbrown]]
 version = "0.17.2"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run: now also a run-time dependency through egg (ADR-016)."
 
 [[exemptions.indexmap]]
 version = "2.14.2"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run: now also a run-time dependency through egg (ADR-016)."
 
 [[exemptions.itertools]]
 version = "0.13.0"
@@ -152,6 +187,11 @@ criteria = "safe-to-run"
 version = "0.1.35"
 criteria = "safe-to-deploy"
 
+[[exemptions.js-sys]]
+version = "0.3.107"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
 [[exemptions.lazy_static]]
 version = "1.5.1"
 criteria = "safe-to-deploy"
@@ -164,9 +204,24 @@ criteria = "safe-to-deploy"
 version = "0.12.1"
 criteria = "safe-to-run"
 
+[[exemptions.log]]
+version = "0.4.35"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
+
 [[exemptions.memchr]]
 version = "2.8.4"
 criteria = "safe-to-deploy"
+
+[[exemptions.num-bigint]]
+version = "0.4.8"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
+
+[[exemptions.num-integer]]
+version = "0.1.47"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
 
 [[exemptions.once_cell]]
 version = "1.21.4"
@@ -188,6 +243,11 @@ criteria = "safe-to-deploy"
 version = "1.12.0"
 criteria = "safe-to-run"
 
+[[exemptions.quanta]]
+version = "0.12.6"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version. Clock of egg's Runner."
+
 [[exemptions.r-efi]]
 version = "7.2.0"
 criteria = "safe-to-deploy"
@@ -199,6 +259,11 @@ criteria = "safe-to-run"
 [[exemptions.rand_core]]
 version = "0.10.1"
 criteria = "safe-to-deploy"
+
+[[exemptions.raw-cpuid]]
+version = "11.6.0"
+criteria = "safe-to-deploy"
+notes = "Dependency of quanta, egg's clock (ADR-016), on x86 targets; no imported audit covers this version."
 
 [[exemptions.rayon]]
 version = "1.12.0"
@@ -228,6 +293,11 @@ criteria = "safe-to-deploy"
 version = "1.1.6"
 criteria = "safe-to-run"
 
+[[exemptions.rustversion]]
+version = "1.0.23"
+criteria = "safe-to-deploy"
+notes = "Build dependency of wasm-bindgen, under quanta (egg's clock, ADR-016) on wasm32 only; no imported audit covers this version."
+
 [[exemptions.rusty-fork]]
 version = "0.3.1"
 criteria = "safe-to-run"
@@ -248,17 +318,48 @@ criteria = "safe-to-run"
 version = "1.0.157"
 criteria = "safe-to-run"
 
+[[exemptions.slab]]
+version = "0.4.12"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.smallvec]]
+version = "1.16.6"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
+
+[[exemptions.symbol_table]]
+version = "0.4.0"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
+
+[[exemptions.symbolic_expressions]]
+version = "5.0.3"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version."
+
 [[exemptions.syn]]
 version = "2.0.119"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run: now also a run-time dependency through egg (ADR-016)."
 
 [[exemptions.syn]]
 version = "3.0.10"
 criteria = "safe-to-deploy"
 
 [[exemptions.thiserror]]
+version = "1.0.43"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version. Imported delta audits cover 1.0.43 to 1.0.69."
+
+[[exemptions.thiserror]]
 version = "2.0.21"
 criteria = "safe-to-deploy"
+
+[[exemptions.thiserror-impl]]
+version = "1.0.43"
+criteria = "safe-to-deploy"
+notes = "Run-time dependency of egg (ADR-016); no imported audit covers this version. Imported delta audits cover 1.0.43 to 1.0.69."
 
 [[exemptions.thiserror-impl]]
 version = "2.0.21"
@@ -303,6 +404,51 @@ criteria = "safe-to-deploy"
 [[exemptions.walkdir]]
 version = "2.5.1"
 criteria = "safe-to-run"
+
+[[exemptions.wasi]]
+version = "0.11.0+wasi-snapshot-preview1"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.wasm-bindgen]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.wasm-bindgen-macro]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.wasm-bindgen-macro-support]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.wasm-bindgen-shared]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.web-sys]]
+version = "0.3.107"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.winapi]]
+version = "0.3.9"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.winapi-i686-pc-windows-gnu]]
+version = "0.4.0"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
+
+[[exemptions.winapi-x86_64-pc-windows-gnu]]
+version = "0.4.0"
+criteria = "safe-to-deploy"
+notes = "Target-specific dependency of quanta, egg's clock (ADR-016): wasm32, WASI or Windows only, not built on Linux."
 
 [[exemptions.windows-sys]]
 version = "0.61.2"

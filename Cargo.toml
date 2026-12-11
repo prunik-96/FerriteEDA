@@ -11,6 +11,8 @@ members = [
     "crates/eda-ir",
     "crates/eda-sat",
     "crates/eda-verify",
+    # Track A
+    "crates/eda-egraph",
 ]
 exclude = ["fuzz"]
 
@@ -30,6 +32,8 @@ eda-query = { path = "crates/eda-query", version = "0.1.0" }
 eda-ir = { path = "crates/eda-ir", version = "0.1.0" }
 eda-sat = { path = "crates/eda-sat", version = "0.1.0" }
 eda-verify = { path = "crates/eda-verify", version = "0.1.0" }
+# Track A
+eda-egraph = { path = "crates/eda-egraph", version = "0.1.0" }
 
 # Core third-party dependencies (versions are pinned by Cargo.lock; see ADR-008).
 rustc-hash = "2.1"
@@ -41,6 +45,8 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 anyhow = "1.0"
 miette = { version = "7.6", features = ["fancy"] }
 cadical = "0.1.16"
+# Track A: e-graphs (ADR-016). `deterministic` keeps egg's maps insertion-ordered.
+egg = { version = "0.11", default-features = false, features = ["deterministic"] }
 
 # Dev / bench.
 proptest = "1.7"

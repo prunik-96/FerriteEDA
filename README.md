@@ -4,7 +4,8 @@ An open-source, AI-native EDA platform written in Rust. This repository
 currently holds the **logic core** (stages 0–2 of the roadmap): the
 workspace infrastructure, an And-Inverter Graph IR, a CDCL SAT solver with
 DRAT proofs and a formal-verification crate (CEC, SEC, BMC, k-induction,
-IC3/PDR, CDC/RDC).
+IC3/PDR, CDC/RDC); and, from stage 3, equality-saturation rewriting of
+AIGs.
 
 | Crate | Purpose |
 |---|---|
@@ -13,6 +14,7 @@ IC3/PDR, CDC/RDC).
 | `eda-ir` | AIG with strash + two-level rules, choices, builders, timing/MFFC/cut/NPN analysis, bit-parallel simulation, power estimates, AIGER/BLIF/DOT I/O, hierarchical netlists |
 | `eda-sat` | CDCL solver (EVSIDS/LRB/CHB, Glucose/Luby restarts, BVE/subsumption/vivification inprocessing, assumptions + cores, DRAT text/binary, built-in DRAT checker), optional CaDiCaL backend, `eda-sat` CLI |
 | `eda-verify` | FRAIG / SAT-sweeping CEC, product-machine SEC, BMC, k-induction, IC3/PDR with invariant certificates, VCD counterexamples, structural CDC/RDC |
+| `eda-egraph` | equality saturation (egg) over AIG windows: truth-table e-class analysis, Boolean/majority rule sets, depth/area extraction, exact cost models, verified splicing, choice nodes for mapping |
 
 Design decisions are recorded in [`docs/adr`](docs/adr/README.md); the
 algorithm/complexity/source table is [`docs/algorithms.md`](docs/algorithms.md);
@@ -28,6 +30,7 @@ cargo build --release
 cargo test --workspace
 cargo run --release -p eda-sat -- --proof proof.drat --check problem.cnf
 cargo run --release -p eda-verify --example epfl_cec      # CEC table below
+cargo run --release -p eda-egraph --example epfl_egraph   # rewriting table below
 cargo run --release -p eda-ir --example abc_compare -- out # files for ABC
 ```
 
@@ -141,6 +144,37 @@ Other `eda-verify` benchmarks (`cargo bench -p eda-verify`): CEC of 64-bit
 ripple-carry vs Kogge–Stone adders 16.5 ms; CEC of a 10×10 multiplier vs its
 rewrite 1.7 ms; PDR proof of an 8-bit counter property 348 ms.
 
+### eda-egraph: rewriting the EPFL suite (`--example epfl_egraph`)
+
+`optimize` with default options (windows of ≤ 8 leaves and ≤ 32 nodes,
+Boolean rules, 3 iterations, 4,000 e-nodes per window) and the
+`AreaKeepDepth` model, against ABC `strash; rewrite`. Every result is
+proven equivalent to its input with `eda_verify::cec`.
+
+| Design | ANDs | Depth | eda-egraph ANDs | Depth | ABC `rewrite` ANDs | Depth |
+|---|---:|---:|---:|---:|---:|---:|
+| adder | 1 020 | 255 | 1 020 | 255 | 1 020 | 255 |
+| arbiter | 11 839 | 87 | 11 839 | 87 | 11 839 | 87 |
+| bar | 3 336 | 12 | **2 952** | 12 | 3 141 | 12 |
+| cavlc | 693 | 16 | **690** | 16 | 691 | 16 |
+| ctrl | 172 | 10 | **125** | 9 | 137 | 10 |
+| dec | 304 | 3 | 304 | 3 | 304 | 3 |
+| i2c | 1 342 | 20 | **1 294** | 16 | 1 311 | 20 |
+| int2float | 260 | 16 | 244 | 15 | **225** | 15 |
+| max | 2 865 | 287 | 2 865 | 239 | 2 865 | 287 |
+| multiplier | 27 061 | 264 | **25 536** | 262 | 26 906 | 274 |
+| priority | 978 | 249 | 893 | 243 | **845** | 248 |
+| router | 257 | 54 | 254 | 30 | 254 | 52 |
+| sin | 5 416 | 220 | **5 310** | 200 | 5 337 | 223 |
+| square | 18 484 | 250 | **18 163** | 248 | 18 363 | 250 |
+| voter | 13 758 | 70 | 11 924 | 68 | **11 408** | 62 |
+| **total** | 87 785 | | **83 413 (−4.98 %)** | | 84 646 (−3.58 %) | |
+
+Time: 4.9 s on 4 threads (about 19 CPU seconds) for all 15 designs; ABC:
+1.0 s for 15 single-threaded runs including file I/O. Two passes
+(`passes = 2`) give 83 082 ANDs (−5.36 %) in 9.5 s. Limits, extraction
+choices and the measurements behind them: ADR-016.
+
 ## Quality gates
 
 * `#![forbid(unsafe_code)]` in every crate; no `todo!`/`unimplemented!`;
@@ -152,7 +186,8 @@ rewrite 1.7 ms; PDR proof of an 8-bit counter property 348 ms.
   builds with `-D warnings`.
 * Property tests (`proptest`) for strash/compaction/replace invariants, SAT
   vs brute force over 18 solver configurations, model-checking engines vs
-  explicit-state BFS on random circuits.
+  explicit-state BFS on random circuits, e-graph rewriting and choices vs
+  exhaustive simulation on random circuits.
 * MSRV 1.88 checked in CI; development toolchain pinned to 1.97.0.
 * CI (`.github/workflows/ci.yml`): fmt, clippy (+ `cadical`), tests on
   Linux/macOS/Windows with `drat-trim`, MSRV, Miri, 60 s fuzz smoke per

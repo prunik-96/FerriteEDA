@@ -77,40 +77,73 @@ Contract:
 7. **Thread model.** `Solver: Send`, not shared; parallel portfolios use one
    solver per thread.
 
-## eda-egraph — planned (chat 2, stage 3)
+## eda-egraph — implemented (track A, milestone A1)
 
-Equality saturation over AIG windows using `egg` (`egglog` behind a
-feature), extracting by depth/area/learned cost, returning either a
+Equality saturation over AIG windows with `egg` (ADR-016), returning a
 rewritten AIG or choice nodes (ADR-005).
 
 ```rust
-pub enum BoolLang { Const(bool), Var(u32), Not(Id), And([Id; 2]), Or([Id; 2]), Xor([Id; 2]), Maj([Id; 3]), Mux([Id; 3]) } // egg::define_language!
-pub struct WindowOptions { pub max_leaves: usize /* ≤ 12 */, pub max_nodes: usize /* ≤ 200 */, pub max_windows: usize, pub seed: u64 }
-pub struct Window { pub root: AigNode, pub leaves: Vec<AigNode>, pub interior: Vec<AigNode> }
-pub fn windows(aig: &Aig, opts: &WindowOptions) -> Vec<Window>;               // disjoint, topologically ordered
+pub struct Leaf(pub u32);                 // `x3` in rule and expression text
+pub struct Signal(pub u32);               // `s0`: a shared node of the window, free to use
+egg::define_language! { pub enum BoolLang { "!" = Not(Id), "&" = And([Id; 2]), "|" = Or([Id; 2]), "^" = Xor([Id; 2]),
+    "maj" = Maj([Id; 3]), "mux" = Mux([Id; 3]), Const(bool), Var(Leaf), Sig(Signal) } }
 
-pub enum RuleSet { Boolean, BooleanArith /* + adders/comparators */, Custom(Vec<egg::Rewrite<BoolLang, ()>>) }
-pub struct SaturationLimits { pub node_limit: usize, pub iter_limit: usize, pub time_limit: Duration }
-pub trait CostModel: Sync {                                                      // monotone in child costs
-    type Cost: Copy + Ord + Send;
-    fn cost(&self, op: &BoolLang, child_costs: &[Self::Cost]) -> Self::Cost;
-}
-pub struct DepthCost; pub struct AreaCost; pub struct DepthThenArea;              // built-ins
-pub struct LearnedCost<M: eda_ml::Model> { /* adapter, see eda-ml */ }
+pub const MAX_LEAVES: usize = 16;
+pub struct TtAnalysis { .. }              // egg::Analysis, Data = truth table over the leaves
+impl TtAnalysis { pub fn new(leaves: u32, functional: bool) -> Self; pub fn add_signal(&mut self, table: Box<[u64]>) -> Signal;
+                  pub fn leaves(&self) -> u32; pub fn is_unsound(&self) -> bool; }
 
-pub struct EgraphOptions { pub windows: WindowOptions, pub rules: RuleSet, pub limits: SaturationLimits, pub emit: Emit /* Rewrite | Choices */, pub verify: bool }
-pub struct EgraphReport { pub ands_before: usize, pub ands_after: usize, pub depth_before: u32, pub depth_after: u32, pub windows: usize, pub saturated: usize, pub egraph_nodes: usize }
-pub fn optimize(aig: &Aig, opts: &EgraphOptions, cost: &dyn CostModel<Cost = u64>) -> Result<(Aig, EgraphReport), EgraphError>;
-pub fn to_choices(aig: &mut Aig, opts: &EgraphOptions) -> Result<EgraphReport, EgraphError>; // adds alternatives via Aig::add_choice
+pub struct WindowOptions { pub max_leaves: usize /* 8, ≤ 16 */, pub max_nodes: usize /* 32 */, pub max_windows: usize,
+                           pub min_nodes: usize /* 2 */, pub shared: bool /* true */ }
+pub struct Window { pub root: AigNode, pub leaves: Vec<AigNode>, pub interior: Vec<AigNode> /* root last */, pub shared: Vec<AigNode> }
+pub fn windows(aig: &Aig, opts: &WindowOptions) -> Result<Vec<Window>, EgraphError>; // disjoint interiors, topological
+
+pub struct RuleSpec { pub name: &'static str, pub lhs: &'static str, pub rhs: &'static str, pub both_ways: bool }
+pub const BOOLEAN_RULES: &[RuleSpec]; pub const MAJORITY_RULES: &[RuleSpec];
+pub type BoolRewrite = egg::Rewrite<BoolLang, TtAnalysis>;
+pub fn rules::build(specs: &[RuleSpec]) -> Result<Vec<BoolRewrite>, EgraphError>;
+pub enum RuleSet { Boolean, BooleanMajority, Custom(Vec<BoolRewrite>) }
+
+pub struct Metrics { pub ands: u32, pub depth: u32 }
+pub struct Candidate<'a> { pub aig: &'a Aig, pub root: AigLit, pub leaf_arrival: &'a [u32], pub metrics: Metrics, pub original: Metrics }
+pub trait CostModel: Sync { fn cost(&self, c: &Candidate<'_>) -> u64; }   // lower is better
+pub struct AreaCost; pub struct DepthThenArea; pub struct AreaKeepDepth;  // built-ins
+
+pub struct SaturationLimits { pub nodes: usize /* 4000 */, pub iterations: usize /* 3 */, pub time: Option<Duration> /* None */ }
+pub struct EgraphOptions { pub windows: WindowOptions, pub rules: RuleSet, pub limits: SaturationLimits, pub functional: bool,
+                           pub random_candidates: usize /* 0 */, pub seed: u64, pub passes: usize /* 1 */, pub verify: bool }
+pub struct EgraphReport { pub ands_before: usize, pub ands_after: usize, pub depth_before: u32, pub depth_after: u32, pub windows: usize,
+                          pub saturated: usize, pub improved: usize, pub choices_added: usize, pub rejected: usize,
+                          pub egraph_nodes: usize, pub egraph_classes: usize }
+pub enum EgraphError { Options(String), Rule { name: String, message: String }, Ir(IrError), Verify(VerifyError) }
+pub fn optimize(aig: &Aig, opts: &EgraphOptions, cost: &dyn CostModel) -> Result<(Aig, EgraphReport), EgraphError>;
+pub fn to_choices(aig: &mut Aig, opts: &EgraphOptions) -> Result<EgraphReport, EgraphError>;
 ```
 
-Contract: window extraction is deterministic (sorted by root index); each
-window is rebuilt with `Aig::and` (strash) and spliced with `Aig::replace`;
-with `verify = true` the window (leaves as free inputs) is checked with
-`eda_verify::cec` before splicing, otherwise in tests only. Rules are
-sound Boolean identities; extraction never increases the chosen cost of a
-window (otherwise the window is left unchanged). Limits bound memory and
-time per window.
+Contract: windows are deterministic and topologically ordered; the
+interior of a window (nodes only it uses) is freed by a replacement, its
+shared nodes stay and are offered to saturation as free signals. Every
+merge is checked by the truth-table analysis, so `RuleSet::Custom` rules
+need not be sound: a window whose e-graph saw an unsound merge is left
+unchanged and counted in `rejected`. Every chosen candidate is checked
+against the window's cone by exhaustive simulation over the leaves (and
+by `eda_verify::cec` with `verify`). `optimize` clears choices, compacts,
+splices from the outputs towards the inputs, and replaces a root only if
+the cost model prefers the candidate as measured in the graph at that
+moment (new ANDs vs the root's MFFC, exact levels): `AreaCost` and
+`AreaKeepDepth` never increase the AND count, `AreaKeepDepth` and
+`DepthThenArea` never increase depth. `to_choices` keeps the outputs and
+adds the best candidates under `AreaCost` and `DepthThenArea` as choices;
+`Aig::check` holds afterwards, including acyclicity with each class taken
+as one node. Results are identical for any number of threads.
+
+Differences from the plan: `CostModel` ranks rebuilt candidates rather
+than summing e-node costs (sharing and strash make sums inexact);
+`LearnedCost` moves to `eda-ml`; `egglog` and `RuleSet::BooleanArith` are
+not provided (`BooleanMajority` adds the MIG axioms instead); `windows`
+returns a `Result` and windows have `shared` nodes; `SaturationLimits`
+fields are `nodes`, `iterations`, `time: Option<Duration>`; no `Emit`
+option (two functions instead).
 
 ## eda-synth — planned (chat 2, stage 5)
 

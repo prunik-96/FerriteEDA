@@ -84,7 +84,7 @@ impl Aig {
   fanouts, fanout_count, input(i), inputs, input_index, latch_index, output(i), outputs, latch(i), latches,
   clock_domains, bad, constraints, justice, fairness, and_nodes, live_nodes, for_each_sink, stats, check_lit,
   and(a,b)->AigLit /*strash*/, find_and, add_choice(repr, alt)->Result, is_choice_repr, choice_repr, choices(repr),
-  num_choices, clear_choices, in_tfi, replace(old, new)->Result, remove_dangling()->usize, compact()->Remap,
+  num_choices, clear_choices, in_tfi, in_choice_tfi, replace(old, new)->Result, remove_dangling()->usize, compact()->Remap,
   dfs_from_sinks(with_choices), dfs_post_order(roots), lower_latch_controls(allow_async)->Result, check()->Result
 }
 impl Aig /* builder */ { or, xor, xnor, mux, maj, and_n, or_n, xor_n, half_adder, full_adder, ripple_adder(a,b,cin),
@@ -215,6 +215,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 013 | CEC = joint AIG + FRAIG sweeping; SEC = product + BMC → k-ind → PDR; every verdict certified/replayed |
 | 014 | `tracing` in libraries only; subscribers in binaries; `PhaseTimer` conventions |
 | 015 | Determinism: Fx hashing, seeded `DetRng` streams via `fork`, fixed-chunk reductions |
+| 016 | `eda-egraph`: egg (deterministic), truth-table analysis + functional merging, windows with shared signals, candidates ranked by exact cost models, verified splicing |
 
 ## 6. Dependencies (`[workspace.dependencies]`, locked versions)
 
@@ -229,20 +230,21 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | anyhow | 1.0 | 1.0.105 | eda-sat CLI |
 | miette | 7.6 (fancy) | — (declared for future binaries) | — |
 | cadical | 0.1.16 | 0.1.16 | eda-sat feature `cadical` |
+| egg | 0.11 (no default features, `deterministic`) | 0.11.0 | eda-egraph (ADR-016) |
 | proptest | 1.7 | 1.12.0 | dev |
 | criterion | 0.7 (no default features) | 0.7.0 | dev/bench |
 | libfuzzer-sys | 0.4 | — | `fuzz/` (separate workspace) |
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **159 tests pass** (unit, integration,
+* `cargo test --workspace`: **189 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
 * `cargo clippy --workspace --all-targets -- -D warnings` clean (also with
   `cadical`); `cargo fmt --check` clean; `RUSTDOCFLAGS=-D warnings cargo doc`
   clean; `cargo +1.88 check --workspace --all-targets` passes;
-  `cargo deny check` ok; `cargo vet --locked` ok (27 audited, 77 exempted).
+  `cargo deny check` ok; `cargo vet --locked` ok (30 fully and 7 partially audited, 98 exempted).
 * Benchmarks (4 vCPU Xeon 2.3 GHz): strash 1 M ANDs 124 ms; re-strash
   791 k ANDs 87 ms (ABC `&st` 120 ms); sim 4096 patterns × 40 k ANDs 2.0 ms;
   6-cuts C=8 on mult32 14.6 ms (ABC `cut` 10 ms); SAT: random 3-SAT 200 vars
@@ -273,7 +275,8 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
      on unreachable leaf values); all fixed with regression tests. `ci/local.sh` runs the same
      gates offline.
   8. `eda-query` is not yet used by other crates (first client: frontend).
-  9. `cargo vet` has 77 exemptions to audit over time.
+  9. `cargo vet` has 105 exemptions to audit over time (77 before
+     `eda-egraph` brought in `egg` and its dependencies; ADR-016).
 
 ## 8. Task for chat 2 (stages 3–5: synthesis)
 
@@ -284,7 +287,9 @@ is the combined scope.
 
 Order and mandatory interfaces:
 
-1. **`eda-egraph`** (stage 3) — contract in `docs/api-contracts.md`.
+1. **`eda-egraph`** (stage 3) — **done** (track A, milestone A1; API in
+   `docs/api-contracts.md`, decisions in ADR-016, status in
+   `docs/parallel/STATUS-A.md`). Original brief:
    Uses `Aig::{and, replace, add_choice, compact}`, `eda_ir::cuts` for
    windows, `eda_verify::cec` for window/regression checks. Also add LRAT
    antecedent logging to `eda-sat` and implement `InterpolatingBackend`
