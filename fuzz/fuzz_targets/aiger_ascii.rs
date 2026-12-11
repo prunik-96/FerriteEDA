@@ -17,6 +17,10 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(back.num_inputs(), aig.num_inputs());
             assert_eq!(back.num_outputs(), aig.num_outputs());
             assert_eq!(back.num_latches(), aig.num_latches());
+            // Names and comments come back unchanged and the writer is
+            // canonical, so writing what was read back reproduces the bytes.
+            assert_eq!(back.comments(), aig.comments());
+            assert_eq!(to_aiger_bytes(&back, f).expect("re-write"), bytes);
         }
     }
 });

@@ -10,6 +10,7 @@
 //! * Latch initial values `0`, `1` and `X` (init literal = latch literal).
 //! * Symbol table (`i`, `l`, `o` names are kept; `b`, `c`, `j`, `f` names
 //!   are accepted and ignored) and the comment section.
+//! * Lines end in `\n`; any `\r` before it is dropped (CRLF files).
 //!
 //! The reader never panics on malformed input: every error is an
 //! [`IrError::Parse`] with line and byte offset; declared sizes are checked
@@ -63,7 +64,9 @@ impl<'a> Cursor<'a> {
         self.pos >= self.data.len()
     }
 
-    /// Next line without the trailing `\n` (and `\r`).
+    /// Next line without its `\n` and any `\r` before it (CRLF files). All
+    /// of them go, not just one, so that writing what was read and reading
+    /// it again gives the same text (the writer ends lines with `\n`).
     fn line(&mut self) -> Result<&'a [u8], IrError> {
         if self.at_end() {
             return Err(self.err("unexpected end of file"));
@@ -76,7 +79,7 @@ impl<'a> Cursor<'a> {
         self.pos = (end + 1).min(self.data.len());
         self.line += 1;
         let mut l = &self.data[start..end];
-        if let [rest @ .., b'\r'] = l {
+        while let [rest @ .., b'\r'] = l {
             l = rest;
         }
         Ok(l)
@@ -554,6 +557,18 @@ fn read_symbols(cur: &mut Cursor<'_>, aig: &mut Aig) -> Result<(), IrError> {
     Ok(())
 }
 
+/// Names and comments are written one per line, so the reader gives them
+/// back unchanged only if they hold no `\n` and do not end in `\r`.
+fn check_line_text(what: &str, text: &str) -> Result<(), IrError> {
+    if text.contains('\n') || text.ends_with('\r') {
+        return Err(IrError::Unsupported {
+            format: "AIGER",
+            message: format!("{what} {text:?} holds a `\\n` or ends in `\\r`"),
+        });
+    }
+    Ok(())
+}
+
 fn push_varint(out: &mut Vec<u8>, mut x: u32) {
     while x & !0x7f != 0 {
         out.push((x & 0x7f) as u8 | 0x80);
@@ -568,7 +583,9 @@ fn push_varint(out: &mut Vec<u8>, mut x: u32) {
 ///
 /// # Errors
 /// [`IrError::Unsupported`] if a latch has an enable or reset (call
-/// [`Aig::lower_latch_controls`] first); [`IrError::Io`] on write failure.
+/// [`Aig::lower_latch_controls`] first), or if a name or comment holds a
+/// `\n` or ends in `\r`, which the reader could not give back unchanged;
+/// [`IrError::Io`] on write failure.
 pub fn write_aiger(aig: &Aig, w: &mut impl Write, format: AigerFormat) -> Result<(), IrError> {
     w.write_all(&to_aiger_bytes(aig, format)?)?;
     Ok(())
@@ -577,7 +594,8 @@ pub fn write_aiger(aig: &Aig, w: &mut impl Write, format: AigerFormat) -> Result
 /// Serialises to an in-memory AIGER file. See [`write_aiger`].
 ///
 /// # Errors
-/// [`IrError::Unsupported`] for latches with enable/reset.
+/// [`IrError::Unsupported`] for latches with enable/reset and for names or
+/// comments the reader could not give back unchanged.
 pub fn to_aiger_bytes(aig: &Aig, format: AigerFormat) -> Result<Vec<u8>, IrError> {
     use std::fmt::Write as _;
     for (i, l) in aig.latches().iter().enumerate() {
@@ -684,22 +702,26 @@ pub fn to_aiger_bytes(aig: &Aig, format: AigerFormat) -> Result<Vec<u8>, IrError
     let mut sym = String::new();
     for i in 0..aig.num_inputs() {
         if let Some(name) = aig.input_name(crate::aig::InputId::from_raw(i as u32)) {
+            check_line_text("input name", name)?;
             let _ = writeln!(sym, "i{i} {name}");
         }
     }
     for i in 0..aig.num_latches() {
         if let Some(name) = aig.latch_name(crate::aig::LatchId::from_raw(i as u32)) {
+            check_line_text("latch name", name)?;
             let _ = writeln!(sym, "l{i} {name}");
         }
     }
     for i in 0..aig.num_outputs() {
         if let Some(name) = aig.output_name(crate::aig::OutputId::from_raw(i as u32)) {
+            check_line_text("output name", name)?;
             let _ = writeln!(sym, "o{i} {name}");
         }
     }
     if !aig.comments().is_empty() {
         sym.push_str("c\n");
         for c in aig.comments() {
+            check_line_text("comment", c)?;
             let _ = writeln!(sym, "{c}");
         }
     }
@@ -740,6 +762,44 @@ mod tests {
         let g = read_aiger(b"aag 3 2 0 1 1\n2\n4\n6\n6 2 4\n").unwrap();
         let back = read_aiger(&to_aiger_bytes(&g, AigerFormat::Binary).unwrap()).unwrap();
         assert_eq!(back.num_ands(), 1);
+    }
+
+    /// Every `\r` before a `\n` is dropped, so read → write → read gives
+    /// back the same names and comments even when a line ends in several.
+    /// Found by fuzzing: dropping just one lost another `\r` per cycle.
+    #[test]
+    fn carriage_returns_before_newlines_are_dropped() {
+        let g = read_aiger(
+            b"aag 1 1 0 1 0\r\n2\r\r\n2\r\ni0 a \r\r\no0 b\r\nc\r\nfoo\r\r\r\n x\ry\r\n\r\n",
+        )
+        .unwrap();
+        assert_eq!(g.input_name(crate::aig::InputId::from_raw(0)), Some("a "));
+        assert_eq!(g.output_name(crate::aig::OutputId::from_raw(0)), Some("b"));
+        let comments = ["foo", " x\ry", ""].map(String::from);
+        assert_eq!(g.comments(), &comments);
+        for fmt in [AigerFormat::Ascii, AigerFormat::Binary] {
+            let bytes = to_aiger_bytes(&g, fmt).unwrap();
+            let back = read_aiger(&bytes).unwrap();
+            assert_eq!(back.comments(), &comments);
+            assert_eq!(to_aiger_bytes(&back, fmt).unwrap(), bytes);
+        }
+    }
+
+    /// A name or comment the reader would give back changed is refused
+    /// instead of being written as a different file.
+    #[test]
+    fn unreadable_names_and_comments_are_refused() {
+        for text in ["a\nb", "a\r", "\n"] {
+            let mut g = Aig::new();
+            let x = g.add_named_input(text);
+            g.add_output(x);
+            let err = to_aiger_bytes(&g, AigerFormat::Ascii).unwrap_err();
+            assert!(matches!(err, IrError::Unsupported { .. }), "{err}");
+            let mut g = Aig::new();
+            g.add_comment(text);
+            let err = to_aiger_bytes(&g, AigerFormat::Binary).unwrap_err();
+            assert!(matches!(err, IrError::Unsupported { .. }), "{err}");
+        }
     }
 
     #[test]
