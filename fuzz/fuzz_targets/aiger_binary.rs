@@ -15,6 +15,9 @@ fuzz_target!(|data: &[u8]| {
         let bytes = to_aiger_bytes(&aig, AigerFormat::Binary).expect("write");
         let back = read_aiger_with(&bytes, ReadOptions { max_nodes: 1 << 20 }).expect("re-read");
         assert_eq!(back.num_ands(), aig.dfs_from_sinks(false).len());
-        assert_eq!(to_aiger_bytes(&back, AigerFormat::Binary).expect("re-write"), bytes);
+        assert_eq!(
+            to_aiger_bytes(&back, AigerFormat::Binary).expect("re-write"),
+            bytes
+        );
     }
 });

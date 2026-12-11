@@ -20,6 +20,7 @@ run() {
 have() { command -v "$1" >/dev/null 2>&1; }
 
 run fmt cargo fmt --all -- --check
+run fmt-fuzz sh -c 'cd fuzz && cargo fmt --check'
 run clippy cargo clippy --workspace --all-targets -- -D warnings
 run test cargo test --workspace
 if [ "${1:-}" != "--quick" ]; then
