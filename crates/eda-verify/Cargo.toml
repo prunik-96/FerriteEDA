@@ -21,7 +21,6 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-eda-sat.workspace = true
 proptest.workspace = true
 criterion.workspace = true
 
