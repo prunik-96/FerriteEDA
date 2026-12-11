@@ -85,7 +85,7 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-strict-provenance
           RUSTFLAGS: ""
-      - run: cargo +nightly miri test -p eda-ir --lib -- lit:: tt:: aig:: io::aiger:: cuts::tests::subset_check
+      - run: 'cargo +nightly miri test -p eda-ir --lib -- lit:: tt:: aig:: io::aiger:: cuts::tests::subset_check'
         env:
           MIRIFLAGS: -Zmiri-strict-provenance
           RUSTFLAGS: ""
