@@ -263,6 +263,11 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 8. Task for chat 2 (stages 3–5: synthesis)
 
+Chat 2 runs as **two parallel tracks** — A (`eda-egraph`, `eda-synth`,
+`eda-map`) and B (`eda-liberty`, `eda-frontend`); ownership, contracts,
+milestones and sync points are in `docs/parallel-plan.md`. The list below
+is the combined scope.
+
 Order and mandatory interfaces:
 
 1. **`eda-egraph`** (stage 3) — contract in `docs/api-contracts.md`.
