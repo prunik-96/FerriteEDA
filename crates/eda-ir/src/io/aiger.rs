@@ -728,6 +728,20 @@ mod tests {
         g.check().unwrap();
     }
 
+    /// The writer emits only ANDs reachable from sinks (its documented
+    /// contract); a dangling AND is dropped. Found by fuzzing.
+    #[test]
+    fn dangling_ands_are_not_written() {
+        let g = read_aiger(b"aag 3 2 0 0 1\n2\n4\n6 2 4\n").unwrap();
+        assert_eq!(g.num_ands(), 1);
+        let bytes = to_aiger_bytes(&g, AigerFormat::Binary).unwrap();
+        let back = read_aiger(&bytes).unwrap();
+        assert_eq!((back.num_inputs(), back.num_ands()), (2, 0));
+        let g = read_aiger(b"aag 3 2 0 1 1\n2\n4\n6\n6 2 4\n").unwrap();
+        let back = read_aiger(&to_aiger_bytes(&g, AigerFormat::Binary).unwrap()).unwrap();
+        assert_eq!(back.num_ands(), 1);
+    }
+
     #[test]
     fn binary_roundtrip_with_properties() {
         let mut g = Aig::new();

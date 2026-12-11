@@ -59,7 +59,12 @@ pub struct Cut {
     size: u8,
     /// Bloom signature of the leaf set (`1 << (leaf % 64)`).
     pub signature: u64,
-    /// Function of the root over the leaves (replicated).
+    /// Function of the root over the leaves (leaf `i` = variable `i`,
+    /// replicated): for every input assignment, the root's value equals
+    /// `truth` at the leaves' values. It is composed from the fanins' cut
+    /// functions, so when a leaf is itself a function of other leaves it
+    /// may differ from [`cone_truth`] on leaf assignments that no input
+    /// produces (satisfiability don't-cares), as in ABC.
     pub truth: u64,
     /// Unit-delay depth when the root is implemented by this cut.
     pub depth: u32,
@@ -294,7 +299,9 @@ pub fn enumerate_cuts(aig: &Aig, params: &CutParams) -> CutSet {
 }
 
 /// Computes the function of `root` over `leaves` (≤ 6, any order; leaf `i`
-/// is variable `i`) by evaluating the cone between them. Returns `None` if
+/// is variable `i`) by evaluating the cone between them, every leaf being a
+/// free variable (unlike [`Cut::truth`], which may use the dependence of a
+/// leaf on other leaves). Returns `None` if
 /// the leaves do not form a cut of `root`. `O(|cone|)`.
 #[must_use]
 pub fn cone_truth(aig: &Aig, root: AigNode, leaves: &[AigNode]) -> Option<u64> {
