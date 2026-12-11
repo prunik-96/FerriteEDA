@@ -1,13 +1,14 @@
-# Chat 2 in two parallel tracks
+# Chat 2 in parallel tracks
 
-Stages 3–5 (synthesis) are split between two chats that work at the same
+Stages 3–5 (synthesis) are split between chats that work at the same
 time on separate crates. They coordinate only through git: the frozen API
 in `HANDOFF.md` §3, the contracts below, and one status file per track.
 
 | Track | Chat | Crates (owned) | Depends on |
 |---|---|---|---|
-| **A — optimisation & mapping** | chat 1 continued (or a new chat A) | `eda-egraph`, `eda-synth`, `eda-map`; LRAT + interpolation in `eda-sat` (ADR-012) | frozen crates; `eda-liberty` from B (milestone B1) |
+| **A — optimisation & mapping** | chat 1 continued (or a new chat A) | `eda-synth`, `eda-map`; LRAT + interpolation in `eda-sat` (ADR-012); `eda-egraph` up to milestone A1 | frozen crates; `eda-liberty` from B (milestone B1) |
 | **B — front end & libraries** | new chat B | `eda-liberty`, `eda-frontend` | frozen crates only |
+| **C — e-graph quality & speed** | new chat C (from A1 on) | `eda-egraph` | frozen crates only |
 
 Why this cut: the dependency graph has exactly two independent chains —
 `eda-liberty → eda-frontend` (parsing, elaboration, golden tests vs Yosys)
@@ -19,9 +20,9 @@ final Verilog → sky130hd flow (A needs B's frontend).
 
 1. **Ownership.** Each chat edits only its own crates and its own status
    file. Frozen crates (`eda-core`, `eda-query`, `eda-ir`, `eda-sat`,
-   `eda-verify`) are changed only by track A; if B needs a change, B writes
-   it under "Requests to A" in `docs/parallel/STATUS-B.md` and implements
-   what it can inside its own crates in the meantime (no stubs).
+   `eda-verify`) are changed only by track A; if B or C needs a change, it
+   writes it under "Requests to A" in its status file and implements what
+   it can inside its own crates in the meantime (no stubs).
 2. **Shared files.**
    * Root `Cargo.toml`: each track adds only its own `members` lines and
      its own `[workspace.dependencies]` entries, under a comment
@@ -29,9 +30,12 @@ final Verilog → sky130hd flow (A needs B's frontend).
    * `Cargo.lock`: on a merge conflict take either side, then run
      `cargo check --workspace` to fill in the rest.
    * `README.md`, `HANDOFF.md`, `.github/workflows/ci.yml`: track A only.
-     B puts its README section, HANDOFF part and new CI/fuzz targets into
-     `docs/parallel/HANDOFF-B.md`; A merges them at the end.
-   * ADR numbers: A uses **016–029**, B uses **030–044**.
+     B and C put their README sections, HANDOFF parts and new CI/fuzz
+     targets into `docs/parallel/HANDOFF-B.md` / `HANDOFF-C.md`; A merges
+     them.
+   * ADR numbers: A uses **016–029**, B uses **030–044**, C uses
+     **045–059** (C supersedes parts of ADR-016 with its own ADRs and
+     marks the superseded points in them; ADR-016 itself stays as is).
 3. **Branches.** Both tracks start from the tip of
    `claude/affectionate-allen-jp861e` (or `main`, once that branch has been
    merged into it). Each chat pushes only to its own designated branch. To
@@ -39,11 +43,12 @@ final Verilog → sky130hd flow (A needs B's frontend).
    `git show origin/<branch>:docs/parallel/STATUS-<X>.md`. To take the
    other track's code: `git merge --no-edit origin/<branch>` (never rebase
    or force-push the other track's commits).
-4. **Status files.** `docs/parallel/STATUS-A.md` / `STATUS-B.md`, updated
+4. **Status files.** `docs/parallel/STATUS-A.md` / `STATUS-B.md` /
+   `STATUS-C.md`, updated
    and pushed at every milestone: branch name, finished milestones, the
    public API added (signatures), test status, requests to the other track.
-5. **Quality gates, run locally** with `ci/local.sh` (GitHub Actions on
-   this account currently does not start jobs): `cargo fmt --all --check`,
+5. **Quality gates, run locally** with `ci/local.sh` before every push
+   (GitHub Actions also runs them on push): `cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets -- -D warnings`,
    `cargo test --workspace`, `cargo +1.88 check --workspace --all-targets`,
    `cargo deny check`, `cargo vet --locked`. Every new third-party
@@ -137,8 +142,8 @@ LICENSE file).
 
 | Milestone | Content |
 |---|---|
-| **A1** `eda-egraph` | `egg` integration, AIG windows, Boolean rule set, depth/area extraction, `to_choices`; windows checked with `eda_verify::cec` |
-| **A2** `eda-synth` | balance, SOP balance, rewrite with an NPN-4 library of optimal structures (computed by SAT exact synthesis, checked in as a generated table), refactor, resub with SAT don't-cares, fraig, dch, MIG algebra; `resyn2`, `compress2rs`; EPFL AND/depth table vs ABC `resyn2` |
+| **A1** `eda-egraph` | done (ADR-016): `egg` integration, AIG windows, Boolean rule set, depth/area extraction, `to_choices`; further quality and speed work is track C (§5) |
+| **A2** `eda-synth` | balance, SOP balance, rewrite with an NPN-4 library of optimal structures (computed by SAT exact synthesis, checked in as a generated table in `eda_ir::npn` so that C can use it too), refactor, resub with SAT don't-cares, fraig, dch, MIG algebra; `resyn2`, `compress2rs`; the e-graph pass (`eda_egraph::optimize`) in the pass registry; EPFL AND/depth table vs ABC `resyn2` |
 | **A3** `eda-map` | LUT-6 mapping with priority cuts and choices, area recovery (vs ABC `dch; if -K 6`); after B1: standard-cell mapping on sky130 hd (supergates from `eda-liberty` functions, delay from NLDM) vs ABC `&nf` |
 | **A4** (if budget) | LRAT logging + `InterpolatingBackend` (ADR-012) |
 | **A5** integration | merge B; Verilog → AIG → synth → sky130 netlist with CEC proof on picorv32; merged HANDOFF v2 incl. `HANDOFF-B.md` |
@@ -146,3 +151,41 @@ LICENSE file).
 Sync points: **S1** = B1 pushed (A starts standard-cell mapping);
 **S2** = B3 pushed (A starts the end-to-end flow). Before S1/S2 the tracks
 do not wait for each other.
+
+## 5. Track C — e-graph quality and speed (chat C)
+
+Starting point (A1, commit `220b0e6`, ADR-016): on the 15 EPFL designs in
+`crates/eda-verify/tests/data/epfl`, `optimize` with defaults and
+`AreaKeepDepth` takes 87,785 ANDs to 83,413 (−4.98 %) in 4.9 s on 4
+threads, about 19 CPU seconds. ABC `strash; rewrite` gives 84,646
+(−3.58 %) in about 1 CPU second, and beats us on `int2float` (225 vs
+244), `priority` (845 vs 893) and `voter` (11,408 vs 11,924). Per-design
+table: `README.md`; measurements and what was tried: ADR-016;
+reproduce with `cargo run --release -p eda-egraph --example epfl_egraph`.
+
+**Goal.** With default options: no design worse than ABC `strash;
+rewrite` in ANDs, depth never increased (`AreaKeepDepth`), total AND
+reduction at least as good as now (≤ 83,413), and CPU time (`time`,
+user) at most 3× ABC `rewrite` on the same 15 designs. A second, slower
+preset (e.g. `EgraphOptions::high_effort()`) may trade time for
+quality. If a goal turns out to be out of reach, report the measured
+frontier honestly instead.
+
+**API stability (A2 builds on it).** `optimize`, `to_choices`, `windows`,
+the `CostModel` trait and the built-in models keep their signatures and
+guarantees (equivalence; the metric each model protects never grows;
+results independent of the thread count). Fields may be added to
+`EgraphOptions`/`EgraphReport` and defaults may change (callers use
+`..Default::default()`); anything else goes through "Requests to A".
+
+| Milestone | Content | Done when |
+|---|---|---|
+| **C0** setup | Read the master prompt, `HANDOFF.md`, this file, ADR-016, `docs/parallel/STATUS-A.md`; confirm in 5–10 lines; create `docs/parallel/STATUS-C.md` with your branch name; build ABC (`github.com/berkeley-abc/abc`, `make ABC_USE_NO_READLINE=1`) in the scratchpad; reproduce the numbers above | status file pushed |
+| **C1** profile and diagnose | Where the time goes (per phase: saturation ≈ 75 %, extraction, index, verification) and per design; for `int2float`, `priority`, `voter`: which ABC replacements we miss (e.g. compare ABC `rewrite -v` output and our windows), and why (window shape, one cut per root, rules, extraction) | findings in STATUS-C |
+| **C2** speed | Candidates: memoise results by NPN class of the window function plus arrival pattern (many windows repeat in `multiplier`, `square`, `voter`); skip windows that cannot gain (lower bounds from support size, cone already minimal); stop saturation early once a candidate reaches a lower bound (egg hooks); prune or schedule rules better; reuse allocations | CPU-time goal, quality not worse |
+| **C3** quality | Candidates: several cuts per root (as ABC `rewrite` enumerates all 4-cuts of a node), overlapping windows, majority rules where they pay (`voter`), seeding windows with optimal ≤ 4-input structures from the NPN-4 library once A publishes it in `eda_ir::npn` (announced in STATUS-A), better leaf choice | quality goals |
+| **C4** handoff | ADRs (045+), tests (property tests for the guarantees, determinism across thread counts, EPFL regression thresholds), bench numbers; `docs/parallel/HANDOFF-C.md` with the new README table and HANDOFF text | pushed; STATUS-C "done" |
+
+Tools: the full EPFL suite is at `github.com/lsils/benchmarks`; keep
+downloads and ABC in the scratchpad, not in the repository.
+

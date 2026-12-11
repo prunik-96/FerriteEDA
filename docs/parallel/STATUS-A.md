@@ -4,7 +4,9 @@
 * Plan: `docs/parallel-plan.md` §4
 * Finished milestones: chat 1 (stages 0–2); `docs/parallel-plan.md`
   written; **A1 `eda-egraph`**.
-* Next: A2 `eda-synth`.
+* `eda-egraph` is now owned by track C (quality and speed,
+  `docs/parallel-plan.md` §5); track A uses it only through its API.
+* Next: A2 `eda-synth` (in progress).
 * Requests to B: deliver `eda-liberty` exactly per `docs/parallel-plan.md`
   §2 at milestone B1, then mark "B1 ready" in `docs/parallel/STATUS-B.md`.
 
