@@ -1,0 +1,33 @@
+[package]
+name = "eda-verify"
+description = "FerriteEDA formal verification: SAT-sweeping (FRAIG) combinational equivalence checking, sequential equivalence via product machines, BMC, k-induction and IC3/PDR model checking, VCD counterexamples, and structural CDC/RDC analysis."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+cadical = ["eda-sat/cadical"]
+
+[dependencies]
+eda-core.workspace = true
+eda-ir.workspace = true
+eda-sat.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+eda-sat.workspace = true
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "verify"
+harness = false
+
+[lints]
+workspace = true

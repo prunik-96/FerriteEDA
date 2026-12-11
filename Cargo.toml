@@ -10,7 +10,7 @@ members = [
     "crates/eda-query",
     "crates/eda-ir",
     "crates/eda-sat",
-#M    "crates/eda-verify",
+    "crates/eda-verify",
 ]
 exclude = ["fuzz"]
 

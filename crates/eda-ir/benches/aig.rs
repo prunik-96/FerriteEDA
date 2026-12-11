@@ -55,7 +55,7 @@ fn bench_strash(c: &mut Criterion) {
     group.sample_size(10);
     group.throughput(Throughput::Elements(1_000_000));
     group.bench_function("strash_1m_and", |bch| {
-        bch.iter(|| black_box(random_aig(1024, 1_000_000, 1)))
+        bch.iter(|| black_box(random_aig(1024, 1_000_000, 1)));
     });
     group.finish();
 }
