@@ -15,6 +15,7 @@ AIGs.
 | `eda-sat` | CDCL solver (EVSIDS/LRB/CHB, Glucose/Luby restarts, BVE/subsumption/vivification inprocessing, assumptions + cores, DRAT text/binary, built-in DRAT checker), optional CaDiCaL backend, `eda-sat` CLI |
 | `eda-verify` | FRAIG / SAT-sweeping CEC, product-machine SEC, BMC, k-induction, IC3/PDR with invariant certificates, VCD counterexamples, structural CDC/RDC |
 | `eda-egraph` | equality saturation (egg) over AIG windows: truth-table e-class analysis, Boolean/majority rule sets, depth/area extraction, exact cost models, verified splicing, choice nodes for mapping |
+| `eda-synth` | technology-independent synthesis: pass registry with stable ids (RL action space), ABC-compatible scripts, per-pass equivalence checking (simulation or SAT CEC), budgets and cancellation; passes: balance (more in progress) |
 
 Design decisions are recorded in [`docs/adr`](docs/adr/README.md); the
 algorithm/complexity/source table is [`docs/algorithms.md`](docs/algorithms.md);
@@ -31,6 +32,7 @@ cargo test --workspace
 cargo run --release -p eda-sat -- --proof proof.drat --check problem.cnf
 cargo run --release -p eda-verify --example epfl_cec      # CEC table below
 cargo run --release -p eda-egraph --example epfl_egraph   # rewriting table below
+cargo run --release -p eda-synth --example epfl_synth -- crates/eda-verify/tests/data/epfl "b"
 cargo run --release -p eda-ir --example abc_compare -- out # files for ABC
 ```
 

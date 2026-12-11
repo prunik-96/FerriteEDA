@@ -1500,6 +1500,37 @@ impl Aig {
         before - self.num_ands
     }
 
+    /// Redirects every sink literal `l` ([`Aig::for_each_sink`] order) to
+    /// `f(l)`, then removes the nodes that became dangling. This is how a
+    /// pass that builds new logic next to the old one switches over.
+    /// Returns the number of removed nodes. `O(#sinks + removed nodes)`.
+    ///
+    /// # Errors
+    /// [`IrError::InvalidLiteral`] / [`IrError::DeadNode`] if `f` returns a
+    /// literal that is not live; the graph is unchanged then.
+    pub fn map_sinks(&mut self, mut f: impl FnMut(AigLit) -> AigLit) -> Result<usize, IrError> {
+        let mut new = Vec::new();
+        self.for_each_sink(|l| new.push(f(l)));
+        for &l in &new {
+            self.check_lit(l)?;
+        }
+        let mut old = Vec::with_capacity(new.len());
+        let mut it = new.iter();
+        self.for_each_sink_mut(|l| {
+            if let Some(&n) = it.next() {
+                old.push(*l);
+                *l = n;
+            }
+        });
+        for &l in &new {
+            self.add_ref(l.node());
+        }
+        for &l in &old {
+            self.deref(l.node());
+        }
+        Ok(self.remove_dangling())
+    }
+
     /// Rebuilds the graph without dead and dangling nodes, in DFS order
     /// from the sinks (inputs first, then latches, then ANDs), so that node
     /// indices are topological and levels are exact. Choice classes whose
@@ -2052,6 +2083,40 @@ mod tests {
         h.add_output(top);
         assert!(h.add_choice(top.node(), ab).is_err());
         h.check().unwrap();
+    }
+
+    #[test]
+    fn sinks_move_to_new_logic() {
+        let mut g = Aig::new();
+        let [a, b, c] = [0; 3].map(|_| g.add_input());
+        let (id, q) = g.add_latch(LatchInit::Zero);
+        let ab = g.and(a, b);
+        let old = g.and(ab, c);
+        g.add_output(old);
+        g.add_output(!old);
+        g.set_latch_next(id, old);
+        g.add_bad(q);
+        // Rebuild (a & b) & c as a & (b & c) and switch over.
+        let bc = g.and(b, c);
+        let new = g.and(a, bc);
+        let removed = g
+            .map_sinks(|l| {
+                if l.node() == old.node() {
+                    new ^ l.is_compl()
+                } else {
+                    l
+                }
+            })
+            .unwrap();
+        assert_eq!(removed, 2);
+        assert_eq!(g.outputs(), &[new, !new]);
+        assert_eq!(g.latch(LatchId::from_raw(0)).next, new);
+        assert_eq!(g.bad(), &[q]);
+        g.check().unwrap();
+        // A dead target is refused and nothing changes.
+        assert!(g.map_sinks(|_| ab).is_err());
+        assert_eq!(g.outputs(), &[new, !new]);
+        g.check().unwrap();
     }
 
     #[test]

@@ -346,6 +346,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eda-synth"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "eda-ir",
+ "eda-query",
+ "eda-verify",
+ "proptest",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "eda-verify"
 version = "0.1.0"
 dependencies = [

@@ -13,6 +13,7 @@ members = [
     "crates/eda-verify",
     # Track A
     "crates/eda-egraph",
+    "crates/eda-synth",
 ]
 exclude = ["fuzz"]
 
@@ -34,6 +35,7 @@ eda-sat = { path = "crates/eda-sat", version = "0.1.0" }
 eda-verify = { path = "crates/eda-verify", version = "0.1.0" }
 # Track A
 eda-egraph = { path = "crates/eda-egraph", version = "0.1.0" }
+eda-synth = { path = "crates/eda-synth", version = "0.1.0" }
 
 # Core third-party dependencies (versions are pinned by Cargo.lock; see ADR-008).
 rustc-hash = "2.1"

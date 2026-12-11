@@ -78,6 +78,14 @@ Every row names the module that implements it.
 | Structural CDC (2-flop synchronisers, reconvergence) and RDC | `O(L · |cone|)` | `O(n)` | Cummings, SNUG 2008 | `cdc` |
 | Random function-preserving rewrites, single fault injection | `O(n)` | `O(n)` | test methodology (EPFL suite, Amarù et al., IWLS 2015) | `mutate` |
 
+## eda-synth
+
+| Algorithm | Time | Memory | Source | Module |
+|---|---|---|---|---|
+| AND-tree balancing: supergates over single-fanout non-complemented ANDs, lowest-level pairing, shared-partner search (`b`; `-l`: search all leaves) | `O(n + Σ k²)` for supergates of `k ≤ 10 000` leaves | `O(n)` | ABC `Dar_ManBalance` (`darBalance.c`) | `balance` |
+| Script parsing (ABC syntax, flag toggles, byte-offset errors) | `O(script)` | `O(steps)` | ABC command syntax | `script` |
+| Per-pass check: random simulation of all sinks; SAT CEC with latch controls folded in | `O(n · w)`; CEC as `eda-verify` | `O(sinks · w)` | — | `verify` |
+
 ## eda-egraph
 
 `E` = e-nodes of a window's e-graph (≤ the node limit, 4,000 by default),

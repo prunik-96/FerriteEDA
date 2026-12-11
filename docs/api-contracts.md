@@ -145,11 +145,44 @@ returns a `Result` and windows have `shared` nodes; `SaturationLimits`
 fields are `nodes`, `iterations`, `time: Option<Duration>`; no `Emit`
 option (two functions instead).
 
-## eda-synth — planned (chat 2, stage 5)
+## eda-synth — in progress (track A, milestone A2)
 
 Technology-independent optimisation passes over `eda_ir::Aig` with an
 ABC-compatible script language; the pass registry is the action space of
 the synthesis RL agent.
+
+Implemented (A2.1):
+
+```rust
+pub enum SynthError { Script { position: usize, message: String }, Verification { pass: &'static str, message: String }, Ir(IrError), Verify(VerifyError) }
+#[repr(u16)] #[non_exhaustive] pub enum PassId { Balance = 0 }      // append-only; ALL, index(), from_index(), pass()
+pub struct Budget { pub time: Option<Duration>, pub conflicts: Option<u64> }
+pub enum VerifyMode { Off, Sampled { words: usize } /* default, 16 */, Full }   // Full: eda_verify::cec (latch controls lowered on both sides)
+pub struct PassCtx { pub seed: u64, pub budget: Budget, pub verify: VerifyMode, pub stats: PhaseStats, pub cancel: CancellationToken, pub deadline: Option<Instant> }
+impl PassCtx { pub fn new() -> Self; pub fn should_stop(&self) -> bool }
+pub trait Pass: Send + Sync + Debug {
+    fn id(&self) -> PassId;
+    fn name(&self) -> &'static str;                                 // "b", later "rw", "rf", "rs", …
+    fn flags(&self) -> &'static str;                                // accepted option letters, e.g. "l", "lzKN"
+    fn run(&self, aig: &mut Aig, opts: &PassOptions, ctx: &mut PassCtx) -> Result<(), SynthError>;
+}
+pub struct PassOptions { pub keep_levels: bool /* true */, pub zero_cost: bool, pub cut_size: Option<u32>, pub max_nodes: Option<u32>, pub conflicts: Option<u64> }
+pub struct Step { pub pass: PassId, pub options: PassOptions }      // Display prints script syntax, round-trips through parse_script
+pub struct PassReport { pub pass: PassId, pub ands: (usize, usize), pub depth: (u32, u32), pub time: Duration, pub stopped: bool }
+pub fn registry() -> &'static [&'static dyn Pass];
+pub fn parse_script(text: &str) -> Result<Vec<Step>, SynthError>;   // "b; rw -l; rs -K 6 -N 2", `;`/newlines, `#` comments
+pub fn run_pass(aig: &mut Aig, step: &Step, ctx: &mut PassCtx) -> Result<PassReport, SynthError>;
+pub fn run_script(aig: &mut Aig, steps: &[Step], ctx: &mut PassCtx) -> Result<Vec<PassReport>, SynthError>;
+pub fn run(aig: &mut Aig, script: &str, ctx: &mut PassCtx) -> Result<Vec<PassReport>, SynthError>;
+pub struct Balance;  pub fn balance(aig: &mut Aig, min_levels: bool) -> Result<(), SynthError>;
+```
+
+Differences from the plan below: `PassCtx` owns its `PhaseStats` (no
+lifetime); options travel in `PassOptions` per `Step` (ABC flags) instead
+of per-pass structs, so one `PassId` covers `rw`/`rwz` etc.; `run` returns
+`()` and `run_pass` builds the report; `parse_script` returns steps.
+
+Plan:
 
 ```rust
 pub struct Budget { pub time: Option<Duration>, pub conflicts: Option<u64> }
