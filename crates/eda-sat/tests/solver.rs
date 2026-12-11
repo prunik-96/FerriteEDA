@@ -64,6 +64,14 @@ fn load(cnf: &Cnf, cfg: SolverConfig, proof: bool) -> Solver {
     s
 }
 
+/// Thread-model contract (docs/api-contracts.md): a solver can be moved to
+/// another thread (one solver per thread in portfolios).
+#[test]
+fn solver_is_send() {
+    fn assert_send<T: Send>() {}
+    assert_send::<Solver>();
+}
+
 #[test]
 fn random_3sat_matches_brute_force_all_configs() {
     let cfgs = configs();

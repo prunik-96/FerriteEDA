@@ -5,11 +5,11 @@
 //!
 //! | Task | Algorithm | Module |
 //! |---|---|---|
-//! | Combinational equivalence | SAT sweeping / FRAIG with CEX-driven class refinement | [`cec`] |
+//! | Combinational equivalence | SAT sweeping / FRAIG with CEX-driven class refinement | [`mod@cec`] |
 //! | Functional reduction | the same sweeper as a synthesis pass | [`cec::fraig`] |
-//! | Sequential equivalence | product machine + BMC → k-induction → IC3/PDR | [`sec`] |
+//! | Sequential equivalence | product machine + BMC → k-induction → IC3/PDR | [`mod@sec`] |
 //! | Bounded model checking | incremental unrolling, shortest CEX | [`mc::bmc`] |
-//! | Unbounded proof | k-induction with simple-path constraints; IC3/PDR | [`mc`], [`pdr`] |
+//! | Unbounded proof | k-induction with simple-path constraints; IC3/PDR | [`mc`], [`mod@pdr`] |
 //! | Certificates | inductive-invariant checker; validated counterexamples | [`mc::check_invariant`], [`trace`] |
 //! | Waveforms | VCD writer for counterexamples | [`trace::write_vcd`] |
 //! | Clock/reset domains | structural CDC (synchronisers, reconvergence) and RDC | [`cdc`] |
@@ -55,3 +55,9 @@ pub enum VerifyError {
     #[error("internal error: {0}")]
     Internal(String),
 }
+
+/// The Rust snippets of the workspace README, compiled and run as doctests
+/// so that the documented API cannot drift.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+pub struct ReadmeDoctests;

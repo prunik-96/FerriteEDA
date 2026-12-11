@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUSTFLAGS: -D warnings
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo fmt --all --check
+      - run: cd fuzz && cargo fmt --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features eda-verify/cadical -- -D warnings
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build drat-trim (external DRAT proof checker)
+        if: runner.os != 'Windows'
+        run: |
+          git clone --depth 1 https://github.com/marijnheule/drat-trim.git "$RUNNER_TEMP/drat-trim"
+          cc -O2 -o "$RUNNER_TEMP/drat-trim/drat-trim" "$RUNNER_TEMP/drat-trim/drat-trim.c"
+          echo "DRAT_TRIM=$RUNNER_TEMP/drat-trim/drat-trim" >> "$GITHUB_ENV"
+      - run: cargo test --workspace --all-targets
+      - run: cargo test --workspace --doc
+      - name: CaDiCaL backend
+        if: runner.os == 'Linux'
+        run: cargo test -p eda-sat -p eda-verify --features eda-verify/cadical
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.88 --profile minimal
+      - run: cargo +1.88 check --workspace --all-targets
+        env:
+          RUSTFLAGS: ""
+
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install nightly --component miri --profile minimal
+          cargo +nightly miri setup
+      # Core data structures, the query engine and the solver's arena and
+      # heap run under Miri; long randomized/property suites are skipped.
+      - run: cargo +nightly miri test -p eda-core -p eda-query --lib
+        env:
+          MIRIFLAGS: -Zmiri-strict-provenance
+          RUSTFLAGS: ""
+      - run: cargo +nightly miri test -p eda-sat --lib
+        env:
+          MIRIFLAGS: -Zmiri-strict-provenance
+          RUSTFLAGS: ""
+      - run: cargo +nightly miri test -p eda-ir --lib -- lit:: tt:: aig:: io::aiger:: cuts::tests::subset_check
+        env:
+          MIRIFLAGS: -Zmiri-strict-provenance
+          RUSTFLAGS: ""
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aiger_ascii, aiger_binary, blif, dimacs_solve, drat_parse]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo +nightly install cargo-fuzz --locked
+      - run: cd fuzz && cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=60 -rss_limit_mb=2048
+        env:
+          RUSTFLAGS: ""
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
+      - name: cargo vet
+        run: |
+          cargo install cargo-vet --locked
+          cargo vet --locked
+      - name: SBOM (CycloneDX)
+        run: |
+          cargo install cargo-cyclonedx --locked
+          cargo cyclonedx --format json --all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: "**/*.cdx.json"
+
+  bench-regression:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - name: Baseline on the target branch
+        run: |
+          git checkout ${{ github.event.pull_request.base.sha }}
+          cargo bench --workspace -- --noplot --save-baseline base || true
+          git checkout ${{ github.sha }}
+      - name: Compare
+        run: ci/bench-compare.sh 10

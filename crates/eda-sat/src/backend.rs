@@ -2,7 +2,7 @@
 //!
 //! Every client of the SAT layer (equivalence checking, model checking,
 //! synthesis) talks to a [`SatBackend`]; the built-in [`Solver`] implements
-//! it, and so does [`CadicalBackend`] when the `cadical` feature is enabled.
+//! it, and so does `CadicalBackend` when the `cadical` feature is enabled.
 //! The contract is IPASIR's: clauses accumulate, assumptions hold for one
 //! call, models and cores are valid until the next modification.
 

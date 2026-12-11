@@ -195,7 +195,7 @@ pub(crate) const TRUE: i8 = 1;
 pub(crate) const FALSE: i8 = -1;
 const NO_GROUP: u32 = u32::MAX;
 
-/// A CDCL SAT solver. See the [module documentation](self).
+/// A CDCL SAT solver (see the [crate documentation](crate) for the techniques).
 ///
 /// ```
 /// use eda_sat::{Solver, SolveResult, Var};

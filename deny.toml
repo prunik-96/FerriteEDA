@@ -9,6 +9,9 @@ yanked = "deny"
 [licenses]
 version = 2
 confidence-threshold = 0.9
+# The allow-list anticipates crates.io licenses of planned dependencies
+# (egraph, ML bridge); unused entries are not an error.
+unused-allowed-license = "allow"
 allow = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -32,8 +35,7 @@ license-files = []
 multiple-versions = "warn"
 wildcards = "deny"
 highlight = "all"
-# Reference-counted interior mutability is banned in the core by policy (ADR-002);
-# the crates below would make that easy to violate wholesale.
+# Crates kept out of the dependency graph by policy (ADR-008).
 deny = [
     { crate = "openssl", reason = "use rustls if TLS is ever needed" },
 ]
