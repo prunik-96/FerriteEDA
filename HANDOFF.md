@@ -254,10 +254,13 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
   5. CDC/RDC is structural only (no metastability/glitch modelling, no
      multi-bit gray-code recognition).
   6. Miri runs only subsets (eda-core, eda-query, eda-sat lib, selected
-     eda-ir modules) for time reasons.
-  7. CI workflow was validated locally piecewise (fmt, clippy, tests,
-     MSRV, deny, vet, fuzz build); first full GitHub Actions run happens
-     on push; macOS/Windows jobs not exercised locally.
+     eda-ir modules) with Tree Borrows, permissive provenance and
+     ignore-leaks, because crossbeam-epoch (under rayon) fails Stacked
+     Borrows / strict provenance; our crates contain no `unsafe`.
+  7. GitHub Actions (PR #1): fmt, clippy, tests on Linux/macOS/Windows,
+     MSRV, fuzz smoke and supply chain pass; the Miri flags and the
+     criterion-only bench-regression commands were fixed afterwards and
+     verified locally. `ci/local.sh` runs the same gates offline.
   8. `eda-query` is not yet used by other crates (first client: frontend).
   9. `cargo vet` has 77 exemptions to audit over time.
 

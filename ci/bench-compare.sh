@@ -4,7 +4,10 @@
 set -euo pipefail
 threshold="${1:-10}"
 out="$(mktemp)"
-cargo bench --workspace -- --noplot --baseline base | tee "$out"
+# `--bench '*'`: criterion targets only (libtest harnesses reject criterion
+# flags). `--baseline-lenient`: benchmarks without a baseline are reported
+# but not compared.
+cargo bench --workspace --bench '*' -- --noplot --baseline-lenient base | tee "$out"
 # Criterion prints e.g. "change: [+12.1% +13.0% +14.2%] (p = 0.00 < 0.05)"
 # followed by "Performance has regressed." for significant slowdowns.
 fail=0

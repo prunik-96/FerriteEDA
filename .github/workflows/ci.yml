@@ -70,25 +70,28 @@ jobs:
 
   miri:
     runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: ""
+      # Our crates have no `unsafe`; the flags accommodate dependencies:
+      # crossbeam-epoch (under rayon) uses tagged pointers (int-to-ptr casts)
+      # and an intrusive list that Stacked Borrows rejects but Tree Borrows
+      # accepts; rayon's global pool threads never exit (ignore-leaks);
+      # proptest needs no failure-persistence file (no `getcwd` under
+      # isolation) and runs 8 cases per property.
+      MIRIFLAGS: >-
+        -Zmiri-tree-borrows -Zmiri-permissive-provenance -Zmiri-ignore-leaks
+        -Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
+        -Zmiri-env-set=PROPTEST_CASES=8
     steps:
       - uses: actions/checkout@v4
       - run: |
           rustup toolchain install nightly --component miri --profile minimal
           cargo +nightly miri setup
       # Core data structures, the query engine and the solver's arena and
-      # heap run under Miri; long randomized/property suites are skipped.
+      # heap run under Miri; long randomized suites are filtered out.
       - run: cargo +nightly miri test -p eda-core -p eda-query --lib
-        env:
-          MIRIFLAGS: -Zmiri-strict-provenance
-          RUSTFLAGS: ""
       - run: cargo +nightly miri test -p eda-sat --lib
-        env:
-          MIRIFLAGS: -Zmiri-strict-provenance
-          RUSTFLAGS: ""
       - run: 'cargo +nightly miri test -p eda-ir --lib -- lit:: tt:: aig:: io::aiger:: cuts::tests::subset_check'
-        env:
-          MIRIFLAGS: -Zmiri-strict-provenance
-          RUSTFLAGS: ""
 
   fuzz-smoke:
     runs-on: ubuntu-latest
@@ -135,7 +138,10 @@ jobs:
       - name: Baseline on the target branch
         run: |
           git checkout ${{ github.event.pull_request.base.sha }}
-          cargo bench --workspace -- --noplot --save-baseline base || true
+          # Only criterion targets (`--bench '*'`); a base without benchmarks
+          # (e.g. the first PR) leaves no baseline and nothing is compared.
+          cargo bench --workspace --bench '*' -- --noplot --save-baseline base \
+            || echo "::notice::no benchmark baseline on the target branch"
           git checkout ${{ github.sha }}
       - name: Compare
         run: ci/bench-compare.sh 10
