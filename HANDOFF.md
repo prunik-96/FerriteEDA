@@ -188,6 +188,11 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 * **Units.** `Ps`, `Ff`, `Um`, `Mw`, `KOhm`, `Volt`, `Ghz` (f64 newtypes),
   `Dbu` (i64). The AIG timing model in `analysis` is unitless (unit or
   user weights).
+* **AIGER I/O.** The writer emits the ANDs reachable from sinks in DFS
+  order (dangling ANDs are dropped), so its output is canonical: writing
+  what was read and reading it back reproduces the bytes (both fuzz
+  targets check this). The reader drops every `\r` before a `\n`; the
+  writer refuses names and comments that hold a `\n` or end in `\r`.
 * **Errors.** Libraries: `thiserror` enums, no panics on input data;
   binaries/examples: `anyhow`. `#![forbid(unsafe_code)]` everywhere.
 
@@ -230,7 +235,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **155 tests pass** (unit, integration,
+* `cargo test --workspace`: **159 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -257,10 +262,16 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
      eda-ir modules) with Tree Borrows, permissive provenance and
      ignore-leaks, because crossbeam-epoch (under rayon) fails Stacked
      Borrows / strict provenance; our crates contain no `unsafe`.
-  7. GitHub Actions (PR #1): fmt, clippy, tests on Linux/macOS/Windows,
-     MSRV, fuzz smoke and supply chain pass; the Miri flags and the
-     criterion-only bench-regression commands were fixed afterwards and
-     verified locally. `ci/local.sh` runs the same gates offline.
+  7. GitHub Actions (PR #1): on `3ef5c48` every job passed (fmt, clippy,
+     tests on Linux/macOS/Windows, MSRV, Miri, supply chain, bench
+     regression, four of five fuzz targets) except the `aiger_binary` fuzz
+     smoke, which found the repeated-`\r` bug fixed in `a7149dc` (its
+     crash input and 150 s of local fuzzing per AIGER target pass).
+     Earlier, CI fuzzing found a too-strict round-trip property (the
+     writer drops dangling ANDs by contract) and the CI proptest an
+     over-strict cut test (cut truth tables may differ from `cone_truth`
+     on unreachable leaf values); all fixed with regression tests. `ci/local.sh` runs the same
+     gates offline.
   8. `eda-query` is not yet used by other crates (first client: frontend).
   9. `cargo vet` has 77 exemptions to audit over time.
 
