@@ -70,7 +70,10 @@ impl Idx for usize {
 #[inline]
 #[track_caller]
 pub fn len_u32(len: usize, what: &'static str) -> u32 {
-    assert!(u32::try_from(len).is_ok(), "{what}: capacity exceeds u32::MAX");
+    assert!(
+        u32::try_from(len).is_ok(),
+        "{what}: capacity exceeds u32::MAX"
+    );
     len as u32
 }
 
@@ -118,6 +121,14 @@ macro_rules! define_index {
             #[inline]
             pub const fn is_valid(self) -> bool {
                 self.0 != u32::MAX
+            }
+
+            /// Returns the index as `usize` (inherent shortcut for
+            /// [`Idx::index`](crate::index::Idx::index)).
+            #[must_use]
+            #[inline]
+            pub const fn index(self) -> usize {
+                self.0 as usize
             }
         }
 
@@ -189,19 +200,28 @@ impl<I: Idx, T> IndexVec<I, T> {
     #[must_use]
     #[inline]
     pub const fn new() -> Self {
-        Self { raw: Vec::new(), _marker: PhantomData }
+        Self {
+            raw: Vec::new(),
+            _marker: PhantomData,
+        }
     }
 
     /// Creates an empty vector with capacity for `n` elements.
     #[must_use]
     pub fn with_capacity(n: usize) -> Self {
-        Self { raw: Vec::with_capacity(n), _marker: PhantomData }
+        Self {
+            raw: Vec::with_capacity(n),
+            _marker: PhantomData,
+        }
     }
 
     /// Wraps an existing `Vec`.
     #[must_use]
     pub fn from_raw(raw: Vec<T>) -> Self {
-        Self { raw, _marker: PhantomData }
+        Self {
+            raw,
+            _marker: PhantomData,
+        }
     }
 
     /// Creates a vector of `n` clones of `value`.
@@ -210,13 +230,19 @@ impl<I: Idx, T> IndexVec<I, T> {
     where
         T: Clone,
     {
-        Self { raw: vec![value; n], _marker: PhantomData }
+        Self {
+            raw: vec![value; n],
+            _marker: PhantomData,
+        }
     }
 
     /// Creates a vector of length `n` by calling `f(i)` for each index.
     #[must_use]
     pub fn from_fn_n(n: usize, mut f: impl FnMut(I) -> T) -> Self {
-        Self { raw: (0..n).map(|i| f(I::from_usize(i))).collect(), _marker: PhantomData }
+        Self {
+            raw: (0..n).map(|i| f(I::from_usize(i))).collect(),
+            _marker: PhantomData,
+        }
     }
 
     /// Appends `value`, returning its index.
@@ -286,14 +312,20 @@ impl<I: Idx, T> IndexVec<I, T> {
     /// Iterates over `(index, &element)` pairs.
     #[must_use]
     pub fn iter_enumerated(&self) -> impl DoubleEndedIterator<Item = (I, &T)> + ExactSizeIterator {
-        self.raw.iter().enumerate().map(|(i, t)| (I::from_usize(i), t))
+        self.raw
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (I::from_usize(i), t))
     }
 
     /// Iterates over `(index, &mut element)` pairs.
     pub fn iter_enumerated_mut(
         &mut self,
     ) -> impl DoubleEndedIterator<Item = (I, &mut T)> + ExactSizeIterator {
-        self.raw.iter_mut().enumerate().map(|(i, t)| (I::from_usize(i), t))
+        self.raw
+            .iter_mut()
+            .enumerate()
+            .map(|(i, t)| (I::from_usize(i), t))
     }
 
     /// Iterates over all valid indices.

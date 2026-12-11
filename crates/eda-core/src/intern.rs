@@ -82,7 +82,9 @@ impl Interner {
     /// Looks up `s` without inserting.
     #[must_use]
     pub fn get(&self, s: &str) -> Option<Symbol> {
-        self.table.find(hash_str(s), |&sym| self.resolve(sym) == s).copied()
+        self.table
+            .find(hash_str(s), |&sym| self.resolve(sym) == s)
+            .copied()
     }
 
     /// Returns the string for `sym`.

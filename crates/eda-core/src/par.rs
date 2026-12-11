@@ -29,8 +29,11 @@ where
     P: Send,
 {
     let chunk = chunk.max(1);
-    let partials: Vec<P> =
-        items.par_chunks(chunk).enumerate().map(|(i, c)| map_chunk(i, c)).collect();
+    let partials: Vec<P> = items
+        .par_chunks(chunk)
+        .enumerate()
+        .map(|(i, c)| map_chunk(i, c))
+        .collect();
     let mut acc = init;
     for p in partials {
         acc = fold(acc, p);
@@ -44,8 +47,10 @@ where
 /// which is both thread-count independent and more accurate than a plain
 /// left fold.
 pub fn det_sum<T: Sync>(items: &[T], f: impl Fn(&T) -> f64 + Sync + Send) -> f64 {
-    let partials: Vec<f64> =
-        items.par_chunks(DEFAULT_CHUNK).map(|c| c.iter().map(&f).sum::<f64>()).collect();
+    let partials: Vec<f64> = items
+        .par_chunks(DEFAULT_CHUNK)
+        .map(|c| c.iter().map(&f).sum::<f64>())
+        .collect();
     pairwise_sum(&partials)
 }
 
@@ -64,7 +69,10 @@ pub fn pairwise_sum(xs: &[f64]) -> f64 {
 
 /// Deterministic parallel maximum of `key(x)` under `f64::total_cmp`;
 /// ties are broken towards the smallest index. Returns `(index, key)`.
-pub fn det_argmax<T: Sync>(items: &[T], key: impl Fn(&T) -> f64 + Sync + Send) -> Option<(usize, f64)> {
+pub fn det_argmax<T: Sync>(
+    items: &[T],
+    key: impl Fn(&T) -> f64 + Sync + Send,
+) -> Option<(usize, f64)> {
     items
         .par_iter()
         .enumerate()
@@ -89,8 +97,14 @@ mod tests {
     #[test]
     fn det_sum_is_thread_count_independent() {
         let xs: Vec<f64> = (0..100_000).map(|i| 1.0 / f64::from(i + 1)).collect();
-        let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-        let four = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let one = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap();
+        let four = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap();
         let a = one.install(|| det_sum(&xs, |&x| x));
         let b = four.install(|| det_sum(&xs, |&x| x));
         assert_eq!(a.to_bits(), b.to_bits());
@@ -99,10 +113,16 @@ mod tests {
     #[test]
     fn chunked_fold_order() {
         let xs: Vec<u32> = (0..10).collect();
-        let order = chunked_map_fold(&xs, 3, |i, c| (i, c.to_vec()), Vec::new(), |mut acc, p| {
-            acc.push(p.0);
-            acc
-        });
+        let order = chunked_map_fold(
+            &xs,
+            3,
+            |i, c| (i, c.to_vec()),
+            Vec::new(),
+            |mut acc, p| {
+                acc.push(p.0);
+                acc
+            },
+        );
         assert_eq!(order, vec![0, 1, 2, 3]);
     }
 

@@ -8,7 +8,7 @@ resolver = "3"
 members = [
     "crates/eda-core",
     "crates/eda-query",
-#M    "crates/eda-ir",
+    "crates/eda-ir",
 #M    "crates/eda-sat",
 #M    "crates/eda-verify",
 ]
@@ -59,6 +59,7 @@ pedantic = { level = "warn", priority = -1 }
 # Documented allow-list (ADR-007). Everything else in `pedantic` is enforced.
 module_name_repetitions = "allow" # `AigLit`, `SatError` ... are deliberate public names.
 similar_names = "allow"           # Algorithms use paper notation (a0/a1, b0/b1).
+many_single_char_names = "allow"  # Same: (a, b, c, s, t) as in the cited papers.
 too_many_lines = "allow"          # CDCL/IC3 core loops follow the papers' structure.
 cast_possible_truncation = "allow" # u32 indices everywhere; overflow is checked at allocation (eda-core::index).
 cast_precision_loss = "allow"     # statistics/heuristics only, never in exact arithmetic.

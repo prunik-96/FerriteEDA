@@ -239,7 +239,10 @@ impl Debug for Engine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Engine")
             .field("revision", &self.revision)
-            .field("queries", &self.vtables.iter().map(|v| v.name).collect::<Vec<_>>())
+            .field(
+                "queries",
+                &self.vtables.iter().map(|v| v.name).collect::<Vec<_>>(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -257,7 +260,9 @@ pub struct QueryCtx<'a> {
 
 impl Debug for QueryCtx<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("QueryCtx").field("revision", &self.engine.revision).finish()
+        f.debug_struct("QueryCtx")
+            .field("revision", &self.engine.revision)
+            .finish()
     }
 }
 
@@ -324,12 +329,19 @@ impl Engine {
     }
 
     fn check_cancelled(&self) -> Result<(), QueryError> {
-        if self.cancel.is_cancelled() { Err(QueryError::Cancelled) } else { Ok(()) }
+        if self.cancel.is_cancelled() {
+            Err(QueryError::Cancelled)
+        } else {
+            Ok(())
+        }
     }
 
     // ----------------------------------------------------------------- registry
 
-    fn register<T: 'static>(&mut self, make: impl FnOnce() -> (Box<dyn Any + Send>, VTable)) -> u32 {
+    fn register<T: 'static>(
+        &mut self,
+        make: impl FnOnce() -> (Box<dyn Any + Send>, VTable),
+    ) -> u32 {
         let tid = TypeId::of::<T>();
         if let Some(&qi) = self.by_type.get(&tid) {
             return qi;
@@ -346,7 +358,10 @@ impl Engine {
     fn input_index<I: InputQuery>(&mut self) -> u32 {
         self.register::<I>(|| {
             (
-                Box::new(InputStorage::<I> { index: FxHashMap::default(), slots: Vec::new() }),
+                Box::new(InputStorage::<I> {
+                    index: FxHashMap::default(),
+                    slots: Vec::new(),
+                }),
                 VTable {
                     name: I::NAME,
                     maybe_changed_after: input_changed_after::<I>,
@@ -359,7 +374,10 @@ impl Engine {
     fn query_index<Q: Query>(&mut self) -> u32 {
         self.register::<Q>(|| {
             (
-                Box::new(DerivedStorage::<Q> { index: FxHashMap::default(), slots: Vec::new() }),
+                Box::new(DerivedStorage::<Q> {
+                    index: FxHashMap::default(),
+                    slots: Vec::new(),
+                }),
                 VTable {
                     name: Q::NAME,
                     maybe_changed_after: derived_changed_after::<Q>,
@@ -416,7 +434,11 @@ impl Engine {
         } else {
             let slot = eda_core::index::len_u32(storage.slots.len(), "input slots");
             storage.index.insert(key.clone(), slot);
-            storage.slots.push(InputSlot { key, value: Some(value), changed_at: next });
+            storage.slots.push(InputSlot {
+                key,
+                value: Some(value),
+                changed_at: next,
+            });
             true
         };
         if changed {
@@ -458,12 +480,19 @@ impl Engine {
             // queries that observed the absence.
             let s = eda_core::index::len_u32(storage.slots.len(), "input slots");
             storage.index.insert(key.clone(), s);
-            storage.slots.push(InputSlot { key: key.clone(), value: None, changed_at: Revision::START });
+            storage.slots.push(InputSlot {
+                key: key.clone(),
+                value: None,
+                changed_at: Revision::START,
+            });
             s
         };
         let value = storage.slots[slot as usize].value.clone();
         self.record_dep(DepKey { query: qi, slot });
-        value.ok_or_else(|| QueryError::MissingInput { query: I::NAME, key: format!("{key:?}") })
+        value.ok_or_else(|| QueryError::MissingInput {
+            query: I::NAME,
+            key: format!("{key:?}"),
+        })
     }
 
     // ------------------------------------------------------------------- queries
@@ -482,7 +511,11 @@ impl Engine {
         } else {
             let s = eda_core::index::len_u32(storage.slots.len(), "query slots");
             storage.index.insert(key.clone(), s);
-            storage.slots.push(DerivedSlot { key: key.clone(), memo: None, in_progress: false });
+            storage.slots.push(DerivedSlot {
+                key: key.clone(),
+                memo: None,
+                in_progress: false,
+            });
             s
         };
         self.fetch::<Q>(qi, slot)?;
@@ -535,7 +568,9 @@ impl Engine {
             self.active.pop();
             let s = &mut self.derived_storage::<Q>(qi).slots[slot as usize];
             s.in_progress = false;
-            let Some(m) = &mut s.memo else { unreachable!("memo vanished during verification") };
+            let Some(m) = &mut s.memo else {
+                unreachable!("memo vanished during verification")
+            };
             m.deps = deps;
             if let Some(e) = err {
                 return Err(e);
@@ -581,7 +616,12 @@ impl Engine {
             }
             _ => current,
         };
-        s.memo = Some(Memo { value, verified_at: current, changed_at, deps });
+        s.memo = Some(Memo {
+            value,
+            verified_at: current,
+            changed_at,
+            deps,
+        });
         if cutoff {
             self.stats[qi as usize].cutoffs += 1;
         }
@@ -594,7 +634,10 @@ impl Engine {
             .iter()
             .map(|d| (self.vtables[d.query as usize].describe)(self, d.slot))
             .collect();
-        path.push((self.vtables[closing.query as usize].describe)(self, closing.slot));
+        path.push((self.vtables[closing.query as usize].describe)(
+            self,
+            closing.slot,
+        ));
         QueryError::Cycle { path }
     }
 
@@ -612,7 +655,11 @@ impl Engine {
     #[must_use]
     pub fn memo_count<Q: Query>(&self) -> usize {
         self.by_type.get(&TypeId::of::<Q>()).map_or(0, |&qi| {
-            self.derived_storage_ref::<Q>(qi).slots.iter().filter(|s| s.memo.is_some()).count()
+            self.derived_storage_ref::<Q>(qi)
+                .slots
+                .iter()
+                .filter(|s| s.memo.is_some())
+                .count()
         })
     }
 
@@ -659,23 +706,37 @@ fn derived_changed_after<Q: Query>(
 }
 
 fn describe_input<I: InputQuery>(engine: &Engine, slot: u32) -> String {
-    let qi = engine.by_type.get(&TypeId::of::<I>()).copied().unwrap_or(u32::MAX);
+    let qi = engine
+        .by_type
+        .get(&TypeId::of::<I>())
+        .copied()
+        .unwrap_or(u32::MAX);
     engine
         .storages
         .get(qi as usize)
         .and_then(|s| s.downcast_ref::<InputStorage<I>>())
         .and_then(|s| s.slots.get(slot as usize))
-        .map_or_else(|| format!("{}(?)", I::NAME), |s| format!("{}({:?})", I::NAME, s.key))
+        .map_or_else(
+            || format!("{}(?)", I::NAME),
+            |s| format!("{}({:?})", I::NAME, s.key),
+        )
 }
 
 fn describe_derived<Q: Query>(engine: &Engine, slot: u32) -> String {
-    let qi = engine.by_type.get(&TypeId::of::<Q>()).copied().unwrap_or(u32::MAX);
+    let qi = engine
+        .by_type
+        .get(&TypeId::of::<Q>())
+        .copied()
+        .unwrap_or(u32::MAX);
     engine
         .storages
         .get(qi as usize)
         .and_then(|s| s.downcast_ref::<DerivedStorage<Q>>())
         .and_then(|s| s.slots.get(slot as usize))
-        .map_or_else(|| format!("{}(?)", Q::NAME), |s| format!("{}({:?})", Q::NAME, s.key))
+        .map_or_else(
+            || format!("{}(?)", Q::NAME),
+            |s| format!("{}({:?})", Q::NAME, s.key),
+        )
 }
 
 #[cfg(test)]
@@ -697,7 +758,11 @@ mod tests {
         const NAME: &'static str = "prefix";
         fn execute(ctx: &mut QueryCtx<'_>, k: &u32) -> Result<i64, QueryError> {
             let here = ctx.input::<Src>(k)?;
-            if *k == 0 { Ok(here) } else { Ok(here + ctx.get::<Prefix>(&(k - 1))?) }
+            if *k == 0 {
+                Ok(here)
+            } else {
+                Ok(here + ctx.get::<Prefix>(&(k - 1))?)
+            }
         }
     }
 
@@ -719,7 +784,11 @@ mod tests {
         type Value = String;
         const NAME: &'static str = "label";
         fn execute(ctx: &mut QueryCtx<'_>, k: &u32) -> Result<String, QueryError> {
-            Ok(if ctx.get::<NonNeg>(k)? { "pos".into() } else { "neg".into() })
+            Ok(if ctx.get::<NonNeg>(k)? {
+                "pos".into()
+            } else {
+                "neg".into()
+            })
         }
     }
 
@@ -803,7 +872,10 @@ mod tests {
     #[test]
     fn missing_input_then_set_invalidates() {
         let mut db = Engine::new();
-        assert!(matches!(db.get::<Prefix>(&0), Err(QueryError::MissingInput { .. })));
+        assert!(matches!(
+            db.get::<Prefix>(&0),
+            Err(QueryError::MissingInput { .. })
+        ));
         db.set_input::<Src>(0, 7);
         assert_eq!(db.get::<Prefix>(&0).unwrap(), 7);
         db.remove_input::<Src>(&0);
@@ -815,7 +887,10 @@ mod tests {
         let mut db = Engine::new();
         match db.get::<Cyclic>(&0) {
             Err(QueryError::Cycle { path }) => {
-                assert_eq!(path, vec!["cyclic(0)", "cyclic(1)", "cyclic(2)", "cyclic(0)"]);
+                assert_eq!(
+                    path,
+                    vec!["cyclic(0)", "cyclic(1)", "cyclic(2)", "cyclic(0)"]
+                );
             }
             other => panic!("expected cycle, got {other:?}"),
         }

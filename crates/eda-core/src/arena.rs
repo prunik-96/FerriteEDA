@@ -19,7 +19,9 @@ pub struct Arena<I: Idx, T> {
 
 impl<I: Idx, T> Default for Arena<I, T> {
     fn default() -> Self {
-        Self { items: IndexVec::new() }
+        Self {
+            items: IndexVec::new(),
+        }
     }
 }
 
@@ -39,7 +41,9 @@ impl<I: Idx, T> Arena<I, T> {
     /// Creates an empty arena with capacity for `n` items.
     #[must_use]
     pub fn with_capacity(n: usize) -> Self {
-        Self { items: IndexVec::with_capacity(n) }
+        Self {
+            items: IndexVec::with_capacity(n),
+        }
     }
 
     /// Allocates `value`, returning its stable index.
@@ -126,13 +130,19 @@ pub struct SliceArena<I: Idx, T> {
 
 impl<I: Idx, T> Default for SliceArena<I, T> {
     fn default() -> Self {
-        Self { offsets: vec![0], data: Vec::new(), _marker: std::marker::PhantomData }
+        Self {
+            offsets: vec![0],
+            data: Vec::new(),
+            _marker: std::marker::PhantomData,
+        }
     }
 }
 
 impl<I: Idx, T: fmt::Debug> fmt::Debug for SliceArena<I, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries((0..self.len()).map(|i| self.get(I::from_usize(i)))).finish()
+        f.debug_list()
+            .entries((0..self.len()).map(|i| self.get(I::from_usize(i))))
+            .finish()
     }
 }
 
@@ -148,7 +158,11 @@ impl<I: Idx, T> SliceArena<I, T> {
     pub fn with_capacity(slices: usize, elems: usize) -> Self {
         let mut offsets = Vec::with_capacity(slices + 1);
         offsets.push(0);
-        Self { offsets, data: Vec::with_capacity(elems), _marker: std::marker::PhantomData }
+        Self {
+            offsets,
+            data: Vec::with_capacity(elems),
+            _marker: std::marker::PhantomData,
+        }
     }
 
     /// Appends a slice copied from `items`.
@@ -266,7 +280,11 @@ impl<I: Idx, T> SliceArena<I, T> {
             data[*slot as usize] = v.clone();
             *slot += 1;
         }
-        Self { offsets, data, _marker: std::marker::PhantomData }
+        Self {
+            offsets,
+            data,
+            _marker: std::marker::PhantomData,
+        }
     }
 }
 

@@ -30,13 +30,19 @@ impl BitSet {
     /// Creates an empty set with capacity for `len` bits.
     #[must_use]
     pub fn new(len: usize) -> Self {
-        Self { words: vec![0; word_count(len)], len }
+        Self {
+            words: vec![0; word_count(len)],
+            len,
+        }
     }
 
     /// Creates a set with all `len` bits set.
     #[must_use]
     pub fn full(len: usize) -> Self {
-        let mut s = Self { words: vec![u64::MAX; word_count(len)], len };
+        let mut s = Self {
+            words: vec![u64::MAX; word_count(len)],
+            len,
+        };
         s.clear_tail();
         s
     }
@@ -166,14 +172,21 @@ impl BitSet {
     /// `true` if `self ⊆ other`.
     #[must_use]
     pub fn is_subset(&self, other: &Self) -> bool {
-        self.words.iter().zip(&other.words).all(|(a, b)| a & !b == 0)
+        self.words
+            .iter()
+            .zip(&other.words)
+            .all(|(a, b)| a & !b == 0)
             && self.words.iter().skip(other.words.len()).all(|&a| a == 0)
     }
 
     /// Iterates over set bits in increasing order.
     #[must_use]
     pub fn iter(&self) -> Ones<'_> {
-        Ones { words: &self.words, word_idx: 0, cur: self.words.first().copied().unwrap_or(0) }
+        Ones {
+            words: &self.words,
+            word_idx: 0,
+            cur: self.words.first().copied().unwrap_or(0),
+        }
     }
 
     /// Raw words (little-endian bit order inside each word).
@@ -235,7 +248,10 @@ impl<I: Idx> IdxBitSet<I> {
     /// Creates an empty set for indices `0..len`.
     #[must_use]
     pub fn new(len: usize) -> Self {
-        Self { bits: BitSet::new(len), _marker: PhantomData }
+        Self {
+            bits: BitSet::new(len),
+            _marker: PhantomData,
+        }
     }
 
     /// Inserts `i`; returns `true` if newly inserted.

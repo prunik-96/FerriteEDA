@@ -48,7 +48,9 @@ impl DetRng {
     #[must_use]
     pub fn seed_from_u64(seed: u64) -> Self {
         let mut sm = SplitMix64::new(seed);
-        Self { s: [sm.next_u64(), sm.next_u64(), sm.next_u64(), sm.next_u64()] }
+        Self {
+            s: [sm.next_u64(), sm.next_u64(), sm.next_u64(), sm.next_u64()],
+        }
     }
 
     /// Derives an independent generator for logical stream `stream`.
@@ -57,7 +59,10 @@ impl DetRng {
     /// state and `i`.
     #[must_use]
     pub fn fork(&self, stream: u64) -> Self {
-        let key = mix64(self.s[0] ^ mix64(self.s[1].rotate_left(17) ^ stream.wrapping_mul(0xd6e8_feb8_6659_fd93)));
+        let key = mix64(
+            self.s[0]
+                ^ mix64(self.s[1].rotate_left(17) ^ stream.wrapping_mul(0xd6e8_feb8_6659_fd93)),
+        );
         Self::seed_from_u64(key ^ self.s[2] ^ self.s[3].rotate_left(31))
     }
 
@@ -151,7 +156,11 @@ impl DetRng {
         // Process bits from least to most significant: w = b ? (r | w) : (r & w).
         for i in 0..16 {
             let r = self.next_u64();
-            word = if (q >> i) & 1 == 1 { r | word } else { r & word };
+            word = if (q >> i) & 1 == 1 {
+                r | word
+            } else {
+                r & word
+            };
         }
         word
     }
@@ -173,8 +182,12 @@ impl DetRng {
 
     /// The jump function: equivalent to 2¹²⁸ calls of `next_u64`.
     pub fn jump(&mut self) {
-        const JUMP: [u64; 4] =
-            [0x180e_c6d3_3cfd_0aba, 0xd5a6_1266_f0c9_392c, 0xa958_2618_e03f_c9aa, 0x39ab_dc45_29b1_661c];
+        const JUMP: [u64; 4] = [
+            0x180e_c6d3_3cfd_0aba,
+            0xd5a6_1266_f0c9_392c,
+            0xa958_2618_e03f_c9aa,
+            0x39ab_dc45_29b1_661c,
+        ];
         let mut acc = [0u64; 4];
         for j in JUMP {
             for b in 0..64 {

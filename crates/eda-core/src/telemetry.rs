@@ -26,7 +26,10 @@ impl PhaseTimer {
     /// Starts timing `name`.
     pub fn start(name: &'static str) -> Self {
         tracing::trace!(phase = name, "phase start");
-        Self { name, start: Instant::now() }
+        Self {
+            name,
+            start: Instant::now(),
+        }
     }
 
     /// Elapsed time so far.
@@ -91,7 +94,10 @@ impl PhaseStats {
     /// Total time of phase `name`.
     #[must_use]
     pub fn total(&self, name: &str) -> Duration {
-        self.entries.iter().find(|e| e.0 == name).map_or(Duration::ZERO, |e| e.1)
+        self.entries
+            .iter()
+            .find(|e| e.0 == name)
+            .map_or(Duration::ZERO, |e| e.1)
     }
 
     /// Renders a fixed-width table.
@@ -113,7 +119,11 @@ impl PhaseStats {
 pub fn init_subscriber() -> bool {
     use tracing_subscriber::EnvFilter;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).try_init().is_ok()
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .try_init()
+        .is_ok()
 }
 
 #[cfg(test)]

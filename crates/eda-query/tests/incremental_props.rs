@@ -32,7 +32,11 @@ impl Query for Node {
         let ops = ctx.input::<Edges>(j)?;
         let mut acc = 0i64;
         for (is_leaf, i) in ops {
-            let v = if is_leaf { ctx.input::<Leaf>(&i)? } else { ctx.get::<Node>(&i)? };
+            let v = if is_leaf {
+                ctx.input::<Leaf>(&i)?
+            } else {
+                ctx.get::<Node>(&i)?
+            };
             acc = acc.wrapping_add(v);
         }
         Ok(acc.clamp(-50, 50))
@@ -44,7 +48,11 @@ fn reference(leaves: &[i64], edges: &[Vec<(bool, u32)>]) -> Vec<i64> {
     for ops in edges {
         let mut acc = 0i64;
         for &(is_leaf, i) in ops {
-            acc = acc.wrapping_add(if is_leaf { leaves[i as usize] } else { vals[i as usize] });
+            acc = acc.wrapping_add(if is_leaf {
+                leaves[i as usize]
+            } else {
+                vals[i as usize]
+            });
         }
         vals.push(acc.clamp(-50, 50));
     }
@@ -57,7 +65,11 @@ fn dag() -> impl Strategy<Value = (Vec<i64>, Vec<Vec<(bool, u32)>>)> {
         let edges = (0..nn)
             .map(|j| {
                 let op = (any::<bool>(), 0u32..1000).prop_map(move |(leaf, x)| {
-                    if leaf || j == 0 { (true, x % nl as u32) } else { (false, x % j as u32) }
+                    if leaf || j == 0 {
+                        (true, x % nl as u32)
+                    } else {
+                        (false, x % j as u32)
+                    }
                 });
                 proptest::collection::vec(op, 1..4)
             })

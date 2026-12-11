@@ -6,7 +6,7 @@
 //! `miette` reports. Diagnostics are plain data (no trait objects), so they
 //! can be collected from parallel workers and sorted deterministically.
 
-use crate::index::{Idx, IndexVec};
+use crate::index::IndexVec;
 use std::fmt::{self, Write as _};
 
 crate::define_index! {
@@ -29,7 +29,15 @@ impl Span {
     /// Creates a span. `start > end` is normalised by swapping.
     #[must_use]
     pub fn new(file: FileId, start: u32, end: u32) -> Self {
-        if start <= end { Self { file, start, end } } else { Self { file, start: end, end: start } }
+        if start <= end {
+            Self { file, start, end }
+        } else {
+            Self {
+                file,
+                start: end,
+                end: start,
+            }
+        }
     }
 
     /// Smallest span covering both (same file required; otherwise `self`).
@@ -38,7 +46,11 @@ impl Span {
         if self.file != other.file {
             return self;
         }
-        Self { file: self.file, start: self.start.min(other.start), end: self.end.max(other.end) }
+        Self {
+            file: self.file,
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
     }
 
     /// Length in bytes.
@@ -108,7 +120,13 @@ impl Diagnostic {
     /// Creates a diagnostic without labels.
     #[must_use]
     pub fn new(severity: Severity, message: impl Into<String>) -> Self {
-        Self { severity, code: None, message: message.into(), labels: Vec::new(), notes: Vec::new() }
+        Self {
+            severity,
+            code: None,
+            message: message.into(),
+            labels: Vec::new(),
+            notes: Vec::new(),
+        }
     }
 
     /// Shorthand for an error.
@@ -133,14 +151,22 @@ impl Diagnostic {
     /// Adds a primary label.
     #[must_use]
     pub fn with_primary(mut self, span: Span, message: impl Into<String>) -> Self {
-        self.labels.push(Label { span, message: message.into(), primary: true });
+        self.labels.push(Label {
+            span,
+            message: message.into(),
+            primary: true,
+        });
         self
     }
 
     /// Adds a secondary label.
     #[must_use]
     pub fn with_secondary(mut self, span: Span, message: impl Into<String>) -> Self {
-        self.labels.push(Label { span, message: message.into(), primary: false });
+        self.labels.push(Label {
+            span,
+            message: message.into(),
+            primary: false,
+        });
         self
     }
 
@@ -176,7 +202,11 @@ impl SourceFile {
                 line_starts.push((i + 1) as u32);
             }
         }
-        Self { name, text, line_starts }
+        Self {
+            name,
+            text,
+            line_starts,
+        }
     }
 
     /// Zero-based `(line, column)` of a byte offset (column in bytes).
@@ -193,8 +223,14 @@ impl SourceFile {
     #[must_use]
     pub fn line_text(&self, line: usize) -> &str {
         let start = self.line_starts.get(line).copied().unwrap_or(0) as usize;
-        let end = self.line_starts.get(line + 1).map_or(self.text.len(), |&e| e as usize);
-        self.text.get(start..end).unwrap_or("").trim_end_matches(['\n', '\r'])
+        let end = self
+            .line_starts
+            .get(line + 1)
+            .map_or(self.text.len(), |&e| e as usize);
+        self.text
+            .get(start..end)
+            .unwrap_or("")
+            .trim_end_matches(['\n', '\r'])
     }
 
     /// Number of lines.
