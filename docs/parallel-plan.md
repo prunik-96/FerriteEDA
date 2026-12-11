@@ -42,8 +42,8 @@ final Verilog → sky130hd flow (A needs B's frontend).
 4. **Status files.** `docs/parallel/STATUS-A.md` / `STATUS-B.md`, updated
    and pushed at every milestone: branch name, finished milestones, the
    public API added (signatures), test status, requests to the other track.
-5. **Quality gates, run locally** (GitHub Actions on this account currently
-   does not start jobs): `cargo fmt --all --check`,
+5. **Quality gates, run locally** with `ci/local.sh` (GitHub Actions on
+   this account currently does not start jobs): `cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets -- -D warnings`,
    `cargo test --workspace`, `cargo +1.88 check --workspace --all-targets`,
    `cargo deny check`, `cargo vet --locked`. Every new third-party
