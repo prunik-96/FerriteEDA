@@ -1529,19 +1529,20 @@ impl Aig {
                 }
             }
         }
-        g.remove_dangling_unreferenced_inputs_kept();
+        // Two-level rewriting may have collapsed the only consumer of an AND
+        // created above, leaving it dangling: remove it and re-compact to
+        // restore dense topological numbering, composing the maps so the
+        // returned remap still refers to the final graph.
+        if g.remove_dangling() > 0 {
+            let inner = g.compact();
+            for m in &mut map {
+                if m.is_valid() {
+                    *m = inner.lit(*m).unwrap_or(AigLit::INVALID);
+                }
+            }
+        }
         *self = g;
         Remap { map }
-    }
-
-    /// After compaction every created AND is referenced; this only removes
-    /// ANDs that became dangling because two-level rewriting collapsed
-    /// their only consumer.
-    fn remove_dangling_unreferenced_inputs_kept(&mut self) {
-        if self.remove_dangling() > 0 {
-            // Re-compact to restore dense, topological numbering.
-            let _ = self.compact();
-        }
     }
 
     /// Iterative DFS post-order over AND nodes reachable from sinks (and,

@@ -119,8 +119,13 @@ proptest! {
         let mut g = random_aig(seed, 10, 250, 8, true);
         let before = outputs_signature(&g, 8);
         let ands = g.num_ands();
+        let old_outputs: Vec<AigLit> = g.outputs().to_vec();
         let map = g.compact();
         prop_assert!(g.check().is_ok());
+        // The remap refers to the final graph even if compaction re-ran.
+        for (i, &o) in old_outputs.iter().enumerate() {
+            prop_assert_eq!(map.lit(o), Some(g.outputs()[i]));
+        }
         prop_assert!(g.num_ands() <= ands);
         prop_assert_eq!(outputs_signature(&g, 8), before);
         prop_assert!(!map.is_empty());

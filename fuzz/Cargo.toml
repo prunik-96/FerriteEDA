@@ -1,0 +1,53 @@
+[package]
+name = "ferrite-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+eda-ir = { path = "../crates/eda-ir" }
+eda-sat = { path = "../crates/eda-sat" }
+
+# Kept out of the main workspace: cargo-fuzz needs nightly and sanitizer flags.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "aiger_ascii"
+path = "fuzz_targets/aiger_ascii.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aiger_binary"
+path = "fuzz_targets/aiger_binary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "blif"
+path = "fuzz_targets/blif.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dimacs_solve"
+path = "fuzz_targets/dimacs_solve.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "drat_parse"
+path = "fuzz_targets/drat_parse.rs"
+test = false
+doc = false
+bench = false
