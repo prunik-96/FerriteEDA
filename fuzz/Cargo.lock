@@ -79,11 +79,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "eda-map"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "eda-ir",
+ "eda-query",
+ "eda-verify",
+ "thiserror",
+]
+
+[[package]]
+name = "eda-query"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "eda-sat"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "eda-core",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
+name = "eda-verify"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "eda-ir",
+ "eda-sat",
  "thiserror",
  "tracing",
 ]
@@ -98,7 +129,9 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "ferrite-fuzz"
 version = "0.0.0"
 dependencies = [
+ "eda-core",
  "eda-ir",
+ "eda-map",
  "eda-sat",
  "libfuzzer-sys",
 ]

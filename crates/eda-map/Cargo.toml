@@ -22,6 +22,10 @@ eda-synth.workspace = true
 proptest.workspace = true
 criterion.workspace = true
 
+[[bench]]
+name = "cell_map"
+harness = false
+
 [lints]
 workspace = true
 

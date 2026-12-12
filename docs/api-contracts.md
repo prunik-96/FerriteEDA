@@ -246,6 +246,194 @@ the AIG `check()`-clean and compacted; `PassId` numbering is append-only.
 Quality targets (from the master prompt): AND count and depth on EPFL not
 worse than ABC `resyn2` / `dch; if`.
 
+## eda-map — implemented (track A, milestone A3)
+
+Technology mapping of `eda_ir::Aig` with structural choices. Shared base:
+`class_order` and `class_lit` (classes visited as one node each, in a
+topological order of the class graph). A3.2 adds the cut engine and the
+LUT mapper:
+
+### `eda_map::cuts` (A3.2a; re-exported at the crate root)
+
+```rust
+pub const MAX_CUT_LEAVES: usize = 6;
+pub enum CutError { InvalidParams(String), Cancelled }          // MapError::Cuts(#[from] CutError)
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Cut;   // ≤ 6 leaves (class nodes, increasing), u64 truth (leaf i = var i, replicated), 64-bit signature
+impl Cut {
+    pub fn trivial(n: AigNode) -> Cut;                         // {n}, truth x0; CONST0: no leaves, truth 0
+    pub fn new(leaves: &[AigNode], truth: u64) -> Option<Cut>; // validated (sorted, ≤ 6, replicated truth)
+    pub fn leaves(&self) -> &[AigNode];  pub fn size(&self) -> usize;
+    pub fn signature(&self) -> u64;      pub fn truth(&self) -> u64;
+    pub fn is_trivial(&self) -> bool;    pub fn position(&self, n: AigNode) -> Option<usize>;
+    pub fn is_subset_of(&self, other: &Cut) -> bool;
+}
+#[non_exhaustive] pub struct CutParams {
+    pub max_leaves: usize,       // K, 1..=6, default 6
+    pub max_cuts: usize,         // C, 1..=1024, default 8 (non-trivial cuts per class)
+    pub minimize_support: bool,  // drop leaves the function ignores (ABC if -m), default true
+    pub keep_cuts: bool,         // keep every class's cut set after a pass (default false: recycled)
+}
+impl CutParams { pub fn new(k: usize, c: usize) -> Self; pub fn validate(&self) -> Result<(), CutError>; }
+pub trait CutRanking {                                         // the mapper's side of one pass
+    type Cost: Copy;
+    fn begin(&mut self, class: AigNode) -> Option<Cut> { None }  // e.g. previous pass's best cut (ABC fPreserve)
+    fn evaluate(&mut self, class: AigNode, cut: &Cut) -> Option<Self::Cost>;   // None = reject
+    fn compare(&self, a: &Self::Cost, b: &Self::Cost) -> Ordering;            // Less = better; ties keep first
+    fn finish(&mut self, class: AigNode, cuts: &[Cut], costs: &[Self::Cost]); // final set, best first
+    fn cancelled(&mut self) -> bool { false }                  // polled every 1024 classes
+}
+pub struct CutStats { pub classes: usize, pub merged: u64, pub evaluated: u64, pub stored: u64, pub peak_slots: usize }
+pub struct CutEngine;
+impl CutEngine {
+    pub fn new(aig: &Aig, params: CutParams) -> Result<CutEngine, MapError>;  // class order, members, readers
+    pub fn run<R: CutRanking>(&mut self, ranking: &mut R) -> Result<CutStats, MapError>; // one pass
+    pub fn order(&self) -> &[AigNode];                          // classes, topological (crate::class_order)
+    pub fn members(&self, i: usize) -> impl Iterator<Item = (AigNode, bool, AigLit, AigLit)>; // (member, phase, f0, f1): repr ≡ member ^ phase, fanins as class literals
+    pub fn cuts(&self, class: AigNode) -> &[Cut];               // after a pass, with keep_cuts only
+    pub fn params(&self) -> &CutParams;  pub fn stats(&self) -> CutStats;  pub fn num_nodes(&self) -> usize;
+}
+```
+
+Semantics. A pass visits the classes in `order()`. For each class: `begin`
+may return a seed cut (evaluated first); then every pair of cuts of the
+two fanin classes of every member (stored cuts plus the implicit trivial
+cut, fanin-0 cut major) is merged if it has ≤ K leaves and no cut already
+in the set is a subset of it; its truth table is composed (fanin phases,
+then the member's phase, so it is always the function of the
+representative), minimized if asked, evaluated, and inserted in sorted
+order (removing the cuts it dominates, keeping ≤ C). `finish` gets the
+final set. Leaves are class nodes; the trivial cut of every class is
+implicit and never passed to `evaluate`. Truth tables are composed, as
+ABC's, so they may differ from the cone function on leaf assignments no
+input produces. Deterministic: depends only on the graph, the parameters
+and the ranking.
+
+For a cell mapper (A3.3): use `keep_cuts: true` to enumerate once and
+match afterwards (`cuts(class)`), or match inside `evaluate`/`finish`
+during the pass; the class's negative phase is `!cut.truth()`.
+
+### `eda_map::lut` (A3.2b; `LutError`, `LutMapping`, `LutNetwork`, `LutParams`, `LutStats` re-exported)
+
+```rust
+pub enum LutError { InvalidParams(String), Unsupported(String), Cancelled }   // MapError::Lut(#[from])
+pub struct LutParams {            // Default = ABC `if -K 6`
+    pub lut_size: usize,          // K, 2..=6 (6)
+    pub cuts: usize,              // C (8)
+    pub area_only: bool,          // ABC if -a (false)
+    pub preprocess: bool,         // ABC fPreprocess: two extra delay passes (true)
+    pub flow_passes: usize,       // area-flow passes (1)
+    pub exact_passes: usize,      // exact-area passes (2)
+    pub portfolio: bool,          // also recover area from the first delay mapping, keep the smaller (true)
+    pub relax_percent: u32,       // depth relaxation over the optimum (0)
+    pub delay_target: Option<u32>,// depth target when above the optimum (None)
+    pub minimize_support: bool,   // drop unused cut leaves (true)
+    pub time_budget: Option<Duration>,
+    pub cancel: eda_query::CancellationToken,
+}
+impl LutParams { pub fn new(k: usize) -> Self; }
+pub fn map(aig: &Aig, params: &LutParams) -> Result<LutMapping, MapError>;
+pub struct LutMapping { pub network: LutNetwork, pub stats: LutStats }
+pub struct LutStats { pub passes: Vec<PassStats>, pub branch: usize, pub stopped: bool, pub target: Option<u32>, pub output_luts: usize, pub time: Duration }
+pub struct PassStats { pub name: &'static str, pub branch: usize, pub luts: usize, pub depth: u32, pub time: Duration, pub cuts: CutStats }
+pub enum Driver { Const0, Ci(u32), Lut(u32) }
+pub struct Signal { pub driver: Driver, pub compl: bool }
+pub struct Lut<'a> { pub fanins: &'a [Driver], pub truth: u64 }
+pub struct LutLatch { pub next: Signal, pub init: LatchInit, pub name: Option<String> }
+impl LutNetwork {
+    pub fn num_luts(&self) -> usize;  pub fn num_inputs(&self) -> usize;  pub fn num_cis(&self) -> usize;
+    pub fn lut(&self, i: usize) -> Lut<'_>;  pub fn luts(&self) -> impl ExactSizeIterator<Item = Lut<'_>>;
+    pub fn num_edges(&self) -> usize;  pub fn outputs(&self) -> &[Signal];  pub fn latches(&self) -> &[LutLatch];
+    pub fn size_histogram(&self) -> [usize; 7];  pub fn levels(&self) -> Vec<u32>;  pub fn depth(&self) -> u32;
+    pub fn to_aig(&self) -> Aig;                       // ISOP per LUT, same interface and names
+    pub fn check_equivalence(&self, aig: &Aig) -> Result<CecVerdict, MapError>;  // eda_verify::cec
+    pub fn to_blif(&self) -> String;                   // .names / .latch, for ABC read_blif; cec
+}
+```
+
+Complemented outputs are materialised: a LUT used only complemented takes
+the complement; a LUT also used positively gets a complemented copy (same
+level); a complemented input gets an inverter LUT. Outputs are therefore
+never complemented except constants, and LUT counts include these LUTs.
+
+Contract.
+
+* Inputs are borrowed, results owned; deterministic for equal inputs and
+  parameters (no time budget). A time budget makes results depend on
+  machine speed.
+* `CutEngine::run` visits `order()`, calls `begin`, then `evaluate` on
+  every merged candidate that survives the dominance test, keeps the C
+  best by `compare` (ties: earlier candidate), and calls `finish`. Leaves
+  are class nodes; the trivial cut is implicit; truth tables are composed,
+  so they may differ from the cone function on leaf assignments no input
+  produces.
+* `lut::map` supports outputs and latches without enables and resets
+  (`Aig::lower_latch_controls` first); bad, constraint, justice and
+  fairness properties are `LutError::Unsupported`. In delay mode the final
+  depth equals `stats.target` (the delay pass's depth, relaxed or raised to
+  `delay_target`); `area_only` has no target. Cancelled before the first
+  pass: `LutError::Cancelled`; later: the last finished mapping with
+  `stats.stopped`.
+* `LutNetwork::to_aig` keeps the input, latch and output order and names;
+  `check_equivalence` runs `eda_verify::cec` against the choice-free
+  original; `to_blif` reads back with `eda_ir::io::read_blif` and in ABC.
+
+### `eda_map::cell` (A3.3)
+
+Standard-cell mapping of `eda_ir::Aig` (with choices) onto a library of
+combinational cells (`eda_map::cell`). Implemented (A3.3):
+
+* `Library` is built from genlib (`read_genlib`) or, later, from Liberty
+  (`Library::push`). Cells: ≤ 6 inputs, single output, function as `Expr`
+  and `truth`; inverter, buffer, constants identified. `read_genlib`
+  never panics; all problems are diagnostics with spans (errors make it
+  fail after the whole file was read; latches, wide gates, unused pins and
+  repeated gates are warnings and skipped).
+* `Matcher::new(&lib, supergates)` expands cells (full support, ≥ 2
+  inputs) and the given gates into all variants. It fails without an
+  inverter or without an AND-like two-input gate.
+* `map_cells(&aig, &matcher, &lib, &opts)` returns a `CellNetlist` with the
+  AIG's inputs and outputs in order and `CellMapStats` (area and delay of
+  the netlist, rounds). Contract: the netlist is equivalent to the AIG
+  (outputs read the class literal of choice networks); its delay is at
+  most the delay of the delay round (or `delay_target`, or the relaxed
+  delay); the result is deterministic.
+* `CellNetlist::to_aig` rebuilds the network for CEC; `to_blif` writes a
+  mapped BLIF that ABC reads after `read_genlib` (outputs that are
+  constants, inputs or repeated signals get a constant or buffer cell,
+  counted in the second return value); `read_mapped_blif` reads it back;
+  `to_netlist` exports to `eda_ir::netlist::Netlist` (leaf cells with the
+  library's pin names).
+
+```rust
+// eda_map::cell — library model and genlib (A3.3a)
+pub const MAX_CELL_INPUTS: usize = 6;   pub struct CellId;   pub enum PinPhase { Inv, NonInv, Unknown }
+pub struct Pin { name, phase, load, max_load, rise_block, rise_fanout, fall_block, fall_fanout }  // delay() = max(rise_block, fall_block)
+pub struct Cell { name, area, output, pins: Vec<Pin>, expr: Expr, truth: u64 }       // num_inputs, has_full_support
+pub struct Library;  // new(name), push(Cell)->Result<CellId, CellDefError>, cells, cell, len, cell_by_name, inverter/buffer/const0/const1
+pub enum ExprOp { Const(bool), Var(u8), Not, And, Or, Xor }   pub struct Expr;  // from_ops, ops, num_vars, remap, truth, eval_words, build(aig, inputs), to_genlib
+pub fn parse_expr(text, file, base) -> Result<ParsedExpr, Diagnostic>;              // iterative shunting-yard, GENLIB010
+pub fn read_genlib(text: &str, file: FileId) -> Result<(Library, Diagnostics), GenlibError>;  // GENLIB0xx diagnostics with spans
+pub fn write_genlib(lib: &Library) -> String;
+// matching and supergates (A3.3b, A3.3c)
+pub struct Gate { num_inputs, truth, area, delay: [f32; 6], nodes: Vec<GateNode> }   // from_cell, root, is_cell, eval_words, compose_truth
+pub struct Match { gate, perm: [u8; 6], phase, num_leaves, area, delay: [f32; 6] }   // dominates (same leaf phases)
+pub struct Matcher;  // new(lib, extra_gates), with_pin_permutations(lib, extra, bool), lookup(truth)->&[Match], lookup_range, matches,
+                     // gates, gate, num_matches, num_functions, inverter(_area/_delay), buffer, constants
+pub enum LibraryError { NoInverter, NoAnd2 }
+pub struct SupergateOptions { max_inputs: 5, max_levels: 2, max_area, max_delay, max_per_class: 4, max_candidates }
+pub fn supergates(lib, &SupergateOptions) -> Vec<Gate>;   pub fn np_canonical(t, k) -> u64;   pub fn permute(t, perm) -> u64;
+// mapping (A3.3d)
+pub struct CellMapOptions { cut_size: 6, cut_limit: 16, flow_rounds: 6, exact_rounds: 2, area_only: false, delay_target: None, delay_relax: 0.0 }
+pub fn map_cells(aig: &Aig, matcher: &Matcher, lib: &Library, opts: &CellMapOptions) -> Result<CellMapping, MapError>;
+pub struct CellMapping { netlist: CellNetlist, stats: CellMapStats { area, delay, cells, inverters, classes, cuts, rounds: Vec<RoundStats> } }
+pub enum CellError { Library(LibraryError), Sequential, Unmapped(AigNode), Netlist(NetlistError) }   // MapError::Cell(#[from])
+pub enum Signal { Const(bool), Input(u32), Cell(u32) }
+pub struct CellNetlist;  // new, add_cell, add_output, num_inputs, num_cells, cell, fanins, outputs, area, arrivals, delay, cell_counts,
+                         // to_aig(lib) (for eda_verify::cec), to_blif(lib, model) (mapped BLIF, .gate), to_netlist(lib, module)
+pub fn read_mapped_blif(text: &str, lib: &Library) -> Option<CellNetlist>;
+```
+
 ## eda-ml — planned (chat 5, stage 12)
 
 Graph features, model inference (`candle` default, `ort` feature) and
