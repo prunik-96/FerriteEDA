@@ -7,8 +7,14 @@
 //! ```text
 //! cargo run --release -p eda-map --example epfl_cell -- \
 //!     [DIR] [--lib FILE.genlib | --liberty FILE.lib] [--abc PATH/abc] [--out DIR] \
-//!     [--supergates] [--dch] [--area] [--relax PERCENT]
+//!     [--supergates] [--dch] [--area] [--relax PERCENT] [--no-perm]
+//!     [--delay-start] [--eager-supergates] [--flow N] [--exact N] [--cuts N]
 //! ```
+//!
+//! `--delay-start` starts area recovery from the delay round's cover (as
+//! ABC `&nf`) instead of its area-flow cover; `--eager-supergates` makes
+//! the area-recovery rounds look at every supergate variant (ADR-022).
+//! With `CELL_ROUNDS` set, cell counts and every round are printed.
 //!
 //! With `--liberty`, the library is derived from a Liberty file
 //! (`eda_map::cell::from_liberty`: ABC's unit-delay library, or with
@@ -33,8 +39,9 @@
 use eda_core::FileId;
 use eda_ir::io::read_aiger;
 use eda_map::cell::{
-    CellMapOptions, DeriveOptions, LibertyCells, Library, Matcher, StaOptions, SupergateOptions,
-    WireLoad, from_liberty, map_cells, nldm_timing, read_genlib, read_mapped_blif, supergates,
+    CellMapOptions, DeriveOptions, LibertyCells, Library, Matcher, RecoveryStart, StaOptions,
+    SupergateOptions, WireLoad, from_liberty, map_cells, nldm_timing, read_genlib,
+    read_mapped_blif, supergates,
 };
 use eda_verify::{CecOptions, CecVerdict, cec};
 use std::fmt::Write as _;
@@ -140,6 +147,7 @@ fn main() {
     let (mut use_super, mut use_dch, mut area_only, mut relax) = (false, false, false, 0.0f32);
     let (mut flow_rounds, mut exact_rounds, mut cut_limit) = (None, None, None);
     let mut pin_perm = true;
+    let (mut delay_start, mut eager_sg) = (false, false);
     let mut liberty_path: Option<PathBuf> = None;
     let mut derive = DeriveOptions::default();
     let mut sta = StaOptions::default();
@@ -187,6 +195,8 @@ fn main() {
             "--dch" => use_dch = true,
             "--area" => area_only = true,
             "--no-perm" => pin_perm = false,
+            "--delay-start" => delay_start = true,
+            "--eager-supergates" => eager_sg = true,
             "--flow" => flow_rounds = Some(args.next().expect("--flow N").parse().expect("number")),
             "--exact" => {
                 exact_rounds = Some(args.next().expect("--exact N").parse().expect("number"))
@@ -261,6 +271,12 @@ fn main() {
         flow_rounds: flow_rounds.unwrap_or(d.flow_rounds),
         exact_rounds: exact_rounds.unwrap_or(d.exact_rounds),
         cut_limit: cut_limit.unwrap_or(d.cut_limit),
+        start: if delay_start {
+            RecoveryStart::DelayCover
+        } else {
+            RecoveryStart::AreaFlow
+        },
+        lazy_supergates: !eager_sg,
         ..d
     };
     let tmp = out_dir.clone().unwrap_or_else(std::env::temp_dir);

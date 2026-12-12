@@ -144,3 +144,31 @@ fn limits_are_respected() {
     }
     assert!(sg3.iter().any(|g| g.nodes.len() >= 3));
 }
+
+#[test]
+fn cell_variants_come_before_supergate_variants() {
+    // The mapper's lazy supergates rely on the split of every function's
+    // variants into cells' and supergates' (ADR-022).
+    let lib = library();
+    let sg = supergates(&lib, &SupergateOptions::default());
+    assert!(!sg.is_empty());
+    let m = Matcher::new(&lib, sg).unwrap();
+    let ncell = m.num_cell_gates();
+    assert!(ncell > 0 && ncell < m.gates().len());
+    let mut seen_sg = false;
+    for g in m.gates() {
+        let t = tt::replicate(g.truth, usize::from(g.num_inputs));
+        let [cells, sgs] = m.lookup_split(t);
+        assert_eq!(cells.end, sgs.start);
+        assert_eq!(m.lookup_range(t), cells.start..sgs.end);
+        assert!(!m.lookup(t).is_empty());
+        for i in cells {
+            assert!((m.matches()[i as usize].gate as usize) < ncell);
+        }
+        for i in sgs {
+            assert!((m.matches()[i as usize].gate as usize) >= ncell);
+            seen_sg = true;
+        }
+    }
+    assert!(seen_sg);
+}

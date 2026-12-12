@@ -9,7 +9,7 @@ use eda_core::{DetRng, FileId};
 use eda_ir::io::read_aiger;
 use eda_ir::{Aig, AigLit};
 use eda_map::cell::{
-    CellMapOptions, CellNetlist, Library, Matcher, Signal, SupergateOptions, map_cells,
+    CellMapOptions, CellNetlist, Library, Matcher, RecoveryStart, Signal, SupergateOptions, map_cells,
     read_genlib, read_mapped_blif, supergates,
 };
 use eda_verify::{CecOptions, CecVerdict, cec};
@@ -115,22 +115,37 @@ proptest! {
         choices: bool,
         supergates: bool,
         area_only: bool,
+        delay_start: bool,
+        lazy_supergates: bool,
+        relax in 0u8..3,
         k in 2usize..=6,
         c in 2usize..20,
     ) {
         let (lib, plain, sup) = library();
         let m = if supergates { sup } else { plain };
         let g = random_aig(seed, ni, na, choices);
-        let opts = CellMapOptions { cut_size: k, cut_limit: c, area_only, ..CellMapOptions::default() };
+        let start = if delay_start { RecoveryStart::DelayCover } else { RecoveryStart::AreaFlow };
+        let opts = CellMapOptions {
+            cut_size: k,
+            cut_limit: c,
+            area_only,
+            start,
+            lazy_supergates,
+            delay_relax: f32::from(relax) * 0.05,
+            ..CellMapOptions::default()
+        };
         let r = map_cells(&g, m, lib, &opts).unwrap();
         check_netlist(lib, &g, &r.netlist);
         // The reported numbers are those of the network.
         prop_assert!((r.stats.area - r.netlist.area(lib)).abs() < 1e-6);
         prop_assert!((r.stats.delay - r.netlist.delay(lib)).abs() < 1e-6);
-        // Area recovery keeps the delay of the delay round.
+        // Area recovery keeps the delay of the delay round (relaxed), from
+        // either start cover.
         if !area_only {
             let d0 = r.stats.rounds[0].delay;
-            prop_assert!(r.stats.delay <= d0 + 1e-3, "{} > {}", r.stats.delay, d0);
+            prop_assert!(r.stats.required >= d0 - 1e-3);
+            prop_assert!(r.stats.required <= d0 * (1.0 + f64::from(relax) * 0.05) + 1e-3);
+            prop_assert!(r.stats.delay <= r.stats.required + 1e-3, "{} > {}", r.stats.delay, r.stats.required);
         }
         // The last round's area is the network's area (constants aside).
         let last = r.stats.rounds.last().unwrap();
@@ -203,15 +218,47 @@ fn epfl_designs_map_equivalently() {
     assert_eq!(files.len(), 15);
     for f in files {
         let g = read_aiger(&std::fs::read(&f).unwrap()).unwrap();
-        let r = map_cells(&g, m, lib, &CellMapOptions::default()).unwrap();
-        let h = r.netlist.to_aig(lib).unwrap();
-        assert!(equivalent(&g, &h), "{}", f.display());
-        assert!(
-            r.stats.delay <= r.stats.rounds[0].delay + 1e-3,
-            "{}",
-            f.display()
-        );
+        for start in [RecoveryStart::AreaFlow, RecoveryStart::DelayCover] {
+            let opts = CellMapOptions {
+                start,
+                ..CellMapOptions::default()
+            };
+            let r = map_cells(&g, m, lib, &opts).unwrap();
+            let h = r.netlist.to_aig(lib).unwrap();
+            assert!(equivalent(&g, &h), "{}", f.display());
+            assert!(
+                r.stats.delay <= r.stats.rounds[0].delay + 1e-3,
+                "{}",
+                f.display()
+            );
+            // The area-flow start reports its cover as a round of its own.
+            let kinds: Vec<&str> = r.stats.rounds.iter().map(|x| x.kind).collect();
+            assert_eq!(kinds[1] == "start", start == RecoveryStart::AreaFlow);
+        }
     }
+}
+
+#[test]
+fn area_flow_start_keeps_the_target_and_saves_area() {
+    // `multiplier` is the design where the start matters most (ADR-022):
+    // the delay cover's required times lock area recovery in.
+    let (lib, m, _) = library();
+    let f = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../eda-verify/tests/data/epfl/multiplier.aig");
+    let g = read_aiger(&std::fs::read(&f).unwrap()).unwrap();
+    let run = |start| {
+        let opts = CellMapOptions {
+            start,
+            ..CellMapOptions::default()
+        };
+        map_cells(&g, m, lib, &opts).unwrap()
+    };
+    let (a, d) = (run(RecoveryStart::AreaFlow), run(RecoveryStart::DelayCover));
+    assert!((a.stats.required - d.stats.required).abs() < 1e-6);
+    assert!(a.stats.delay <= a.stats.required + 1e-3);
+    // The start cover misses the target; the flow rounds repair it.
+    assert!(a.stats.rounds[1].delay > a.stats.required);
+    assert!(a.stats.area < 0.99 * d.stats.area, "{} vs {}", a.stats.area, d.stats.area);
 }
 
 #[test]

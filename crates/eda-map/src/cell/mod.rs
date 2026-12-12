@@ -34,7 +34,9 @@ pub use liberty::{
     delay_arcs, expr_from_liberty, from_liberty, pin_caps,
 };
 pub use library::{Cell, CellDefError, CellId, Library, MAX_CELL_INPUTS, Pin, PinPhase};
-pub use mapper::{CellError, CellMapOptions, CellMapStats, CellMapping, RoundStats, map_cells};
+pub use mapper::{
+    CellError, CellMapOptions, CellMapStats, CellMapping, RecoveryStart, RoundStats, map_cells,
+};
 pub use matching::{LibraryError, Match, Matcher};
 pub use netlist::{CellNetlist, NetlistError, Signal, read_mapped_blif};
 pub use nldm::{NldmTiming, StaError, StaOptions, WireLoad, nldm_timing};

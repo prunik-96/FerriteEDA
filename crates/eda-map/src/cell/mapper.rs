@@ -20,28 +20,42 @@
 //!    negative phase is an inverter.
 //! 3. **Delay round**: every phase takes the variant with the earliest
 //!    arrival (load-independent delays, [`super::Pin::delay`]); ties go to
-//!    the smaller area flow.
-//! 4. **Area-flow rounds**: every phase keeps its best-delay (D) and its
-//!    best-area-flow (A) implementation. Required times come from the
-//!    previous round's cover (the global required time is the delay of the
+//!    the smaller area flow. It also keeps the best-area-flow variant (on
+//!    the leaves' best-delay implementations).
+//! 4. **Start cover** ([`CellMapOptions::start`]): by default the
+//!    delay round's best-area-flow cover, ignoring required times; its
+//!    references and the required times of the target (the delay of the
 //!    delay round, relaxed by [`CellMapOptions::delay_relax`], or
-//!    [`CellMapOptions::delay_target`]); when a variant is evaluated, each
-//!    leaf contributes its A if that meets the node's required time through
-//!    the variant and its D otherwise (`Nf_ManCutMatchOne`). The cover
-//!    takes A where it meets the required time and D elsewhere, in one
-//!    reverse topological sweep that also propagates required times and
-//!    counts references; fanout estimates blend those references as in ABC
-//!    (`Nf_ManSetMapRefs`).
-//! 5. **Exact-area rounds**: in reverse topological order, each used phase
+//!    [`CellMapOptions::delay_target`]) seed the area-flow rounds, which
+//!    repair its delay. ABC starts from the delay cover
+//!    ([`RecoveryStart::DelayCover`]), whose required times leave little
+//!    slack where the fastest cells are large (ADR-022).
+//! 5. **Area-flow rounds**: every phase keeps its best-delay (D) and its
+//!    best-area-flow (A) implementation, A among those that meet the
+//!    required time if any does. Required times come from the previous
+//!    round's cover; when a variant is evaluated, each leaf contributes its
+//!    A if that meets the node's required time through the variant and its
+//!    D otherwise (`Nf_ManCutMatchOne`). The cover takes the first of A, D
+//!    and the delay round's implementation (P) that meets the required
+//!    time, in one reverse topological sweep that also propagates required
+//!    times and counts references; P keeps the cover within the target
+//!    whatever the start. Fanout estimates blend those references as in
+//!    ABC (`Nf_ManSetMapRefs`).
+//! 6. **Exact-area rounds**: in reverse topological order, each used phase
 //!    is dereferenced and replaced by the variant with the smallest exact
 //!    area of its maximum fanout-free cone (reference counting) that meets
 //!    the required time (`Nf_ManComputeMappingEla`).
 //!
+//! Supergates are looked at in every round of the delay round but, with
+//! [`CellMapOptions::lazy_supergates`], in area recovery only for phases
+//! that no library cell implements within the required time.
+//!
 //! The cover is turned into a [`CellNetlist`] (supergates expanded into
 //! their cells). Area recovery only takes implementations that meet the
 //! required times, so the cover keeps the delay of the delay round (the
-//! property tests check it); with [`CellMapOptions::area_only`] there are
-//! no required times (as ABC `amap`).
+//! property tests check it, for both starts); with
+//! [`CellMapOptions::area_only`] there are no required times (as ABC
+//! `amap`).
 //!
 //! All traversals are iterative; the per-node state is struct-of-arrays
 //! indexed by the literal `2·node + phase`; the hot loops allocate nothing.
@@ -84,7 +98,8 @@ pub struct CellMapOptions {
     /// Cuts kept per class `C` (ABC `&nf -C`, default 16).
     pub cut_limit: usize,
     /// Area-flow rounds after the delay round (default 6; ABC `&nf -F 4`
-    /// is three). More rounds keep reducing area at a small cost in time.
+    /// is three). More rounds keep reducing area at a small cost in time
+    /// (and repair the delay of the area-flow start cover).
     pub flow_rounds: usize,
     /// Exact-area rounds (ABC `&nf -A`, default 2).
     pub exact_rounds: usize,
@@ -96,6 +111,35 @@ pub struct CellMapOptions {
     /// Relaxes the required time by this fraction of the delay-optimal
     /// delay (ABC `&nf -R` / 100; default 0).
     pub delay_relax: f32,
+    /// The cover area recovery starts from (default
+    /// [`RecoveryStart::AreaFlow`]).
+    pub start: RecoveryStart,
+    /// Area-flow and exact-area rounds look at the variants of supergates
+    /// (extra gates of the [`Matcher`]) only for phases that no library
+    /// cell implements within the required time (default `true`). The
+    /// delay round always looks at all of them. Without supergates this
+    /// changes nothing.
+    pub lazy_supergates: bool,
+}
+
+/// The cover the area-recovery rounds start from ([`CellMapOptions::start`]).
+///
+/// Area-flow rounds take their required times from the previous round's
+/// cover, so the first cover steers the whole recovery.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum RecoveryStart {
+    /// The delay round's cover (best delay everywhere; ABC `&nf`). Its
+    /// required times leave little slack where the fastest cells are
+    /// large, and the recovery stays close to it.
+    DelayCover,
+    /// The delay round's best-area-flow cover, without required times.
+    /// It usually misses the target; the area-flow rounds repair its delay
+    /// under the required times while keeping its structure, and every
+    /// phase can fall back to its delay-round implementation, so the
+    /// target is still met (ADR-022).
+    #[default]
+    AreaFlow,
 }
 
 impl Default for CellMapOptions {
@@ -108,6 +152,8 @@ impl Default for CellMapOptions {
             area_only: false,
             delay_target: None,
             delay_relax: 0.0,
+            start: RecoveryStart::AreaFlow,
+            lazy_supergates: true,
         }
     }
 }
@@ -115,7 +161,8 @@ impl Default for CellMapOptions {
 /// One mapping round.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoundStats {
-    /// `"delay"`, `"flow"` or `"exact"`.
+    /// `"delay"`, `"start"` (the area-flow cover recovery starts from,
+    /// [`RecoveryStart::AreaFlow`]), `"flow"` or `"exact"`.
     pub kind: &'static str,
     /// Area of the cover after the round.
     pub area: f64,
@@ -130,6 +177,10 @@ pub struct CellMapStats {
     pub area: f64,
     /// Circuit delay (load-independent).
     pub delay: f64,
+    /// Required time at the outputs during area recovery (the delay of
+    /// the delay round, relaxed, or the target); infinite in area-only
+    /// mode.
+    pub required: f64,
     /// Number of cell instances.
     pub cells: usize,
     /// Inverters among them.
@@ -256,6 +307,10 @@ struct Mapper<'a> {
     a_arr: Vec<f32>,
     a_flow: Vec<f32>,
     a_sel: Vec<Sel>,
+    /// The delay round's best-delay implementations (P): the last resort
+    /// of the cover, which keeps it within the target.
+    p_arr: Vec<f32>,
+    p_sel: Vec<Sel>,
     req: Vec<f32>,
     frefs: Vec<f32>,
     refs: Vec<u32>,
@@ -368,6 +423,8 @@ impl<'a> Mapper<'a> {
             a_arr: vec![INF; 2 * n],
             a_flow: vec![INF; 2 * n],
             a_sel: vec![Sel::None; 2 * n],
+            p_arr: vec![INF; 2 * n],
+            p_sel: vec![Sel::None; 2 * n],
             req: vec![INF; 2 * n],
             frefs,
             refs: vec![0; 2 * n],
@@ -448,8 +505,13 @@ impl<'a> Mapper<'a> {
 
     /// A forward round: computes for both phases of every class the
     /// best-delay (D) and best-area-flow (A) implementations, with leaf
-    /// costs taken as in [`Self::eval_match_da`]; required times are those
-    /// of the previous cover (none in the first round).
+    /// costs taken as in [`Self::eval_match_a`]; required times are those
+    /// of the previous cover (none in the first round). A is the best area
+    /// flow among the implementations that meet the required time if there
+    /// is one (`Nf_ManCutMatchOne` skips the others), the best area flow
+    /// otherwise. With [`CellMapOptions::lazy_supergates`], supergates are
+    /// evaluated (after all cells) only for a phase whose A misses the
+    /// required time.
     #[allow(clippy::needless_range_loop)] // `c` indexes several per-phase arrays.
     fn match_round(&mut self, first: bool) -> Result<(), MapError> {
         for oi in 0..self.order.len() {
@@ -462,72 +524,98 @@ impl<'a> Mapper<'a> {
                 [self.req[li(n, false)], self.req[li(n, true)]]
             };
             let cuts = self.engine.cuts(n);
-            for (ci, cut) in cuts.iter().enumerate() {
-                let t = cut.truth();
-                let consider_d =
-                    |bd: &mut [(f32, f32, Sel); 2], c: usize, a: f32, f: f32, s: Sel| {
-                        let d = &mut bd[c];
-                        if a < d.0 - EPS || (a <= d.0 + EPS && f < d.1 - EPS) {
-                            *d = (a, f, s);
-                        }
-                    };
-                let consider_a =
-                    |ba: &mut [(f32, f32, Sel); 2], c: usize, a: f32, f: f32, s: Sel| {
-                        let b = &mut ba[c];
-                        if f < b.1 - EPS || (f <= b.1 + EPS && a < b.0 - EPS) {
-                            *b = (a, f, s);
-                        }
-                    };
-                match if t == 0 || t == u64::MAX {
-                    0
-                } else {
-                    cut.size()
-                } {
-                    0 => {
-                        let v = t != 0;
-                        for c in 0..2 {
-                            let val = v ^ (c == 1);
-                            let s = Sel::Const(val);
-                            let f = self.const_area[usize::from(val)];
-                            consider_d(&mut bd, c, 0.0, f, s);
-                            consider_a(&mut ba, c, 0.0, f, s);
-                        }
-                    }
-                    1 => {
-                        let l = cut.leaves()[0];
-                        let compl = t != VAR_MASKS[0];
-                        for c in 0..2 {
-                            let lit = l.lit_with(compl ^ (c == 1));
-                            let idx = lit.raw() as usize;
-                            let s = Sel::Wire(lit);
-                            consider_d(&mut bd, c, self.d_arr[idx], self.d_flow[idx], s);
-                            if self.a_arr[idx] <= req[c] + EPS {
-                                consider_a(&mut ba, c, self.a_arr[idx], self.a_flow[idx], s);
-                            } else {
-                                consider_a(&mut ba, c, self.d_arr[idx], self.d_flow[idx], s);
+            let lazy = !first && self.opts.lazy_supergates;
+            // Pass 0: cells (and supergates unless lazy); pass 1: lazy
+            // supergates.
+            for pass in 0..2 {
+                if pass == 1 && !lazy {
+                    break;
+                }
+                for (ci, cut) in cuts.iter().enumerate() {
+                    let t = cut.truth();
+                    let consider_d =
+                        |bd: &mut [(f32, f32, Sel); 2], c: usize, a: f32, f: f32, s: Sel| {
+                            let d = &mut bd[c];
+                            if a < d.0 - EPS || (a <= d.0 + EPS && f < d.1 - EPS) {
+                                *d = (a, f, s);
+                            }
+                        };
+                    let consider_a =
+                        |ba: &mut [(f32, f32, Sel); 2], c: usize, a: f32, f: f32, s: Sel| {
+                            let b = &mut ba[c];
+                            // Meeting the required time comes first (always
+                            // true in the first round).
+                            let meets = a <= req[c] + EPS;
+                            let b_meets = b.2 != Sel::None && b.0 <= req[c] + EPS;
+                            if meets != b_meets {
+                                if meets {
+                                    *b = (a, f, s);
+                                }
+                                return;
+                            }
+                            if f < b.1 - EPS || (f <= b.1 + EPS && a < b.0 - EPS) {
+                                *b = (a, f, s);
+                            }
+                        };
+                    match if t == 0 || t == u64::MAX {
+                        0
+                    } else {
+                        cut.size()
+                    } {
+                        0 | 1 if pass == 1 => {}
+                        0 => {
+                            let v = t != 0;
+                            for c in 0..2 {
+                                let val = v ^ (c == 1);
+                                let s = Sel::Const(val);
+                                let f = self.const_area[usize::from(val)];
+                                consider_d(&mut bd, c, 0.0, f, s);
+                                consider_a(&mut ba, c, 0.0, f, s);
                             }
                         }
-                    }
-                    _ => {
-                        for c in 0..2 {
-                            let key = if c == 0 { t } else { !t };
-                            for mi in self.m.lookup_range(key) {
-                                let x = &self.m.matches()[mi as usize];
-                                let s = Sel::Gate {
-                                    cut: ci as u16,
-                                    mat: mi,
-                                };
-                                if first {
-                                    let (a, f) = self.eval_match_d(cut, x);
-                                    consider_d(&mut bd, c, a, f, s);
-                                    consider_a(&mut ba, c, a, f, s);
+                        1 => {
+                            let l = cut.leaves()[0];
+                            let compl = t != VAR_MASKS[0];
+                            for c in 0..2 {
+                                let lit = l.lit_with(compl ^ (c == 1));
+                                let idx = lit.raw() as usize;
+                                let s = Sel::Wire(lit);
+                                consider_d(&mut bd, c, self.d_arr[idx], self.d_flow[idx], s);
+                                if self.a_arr[idx] <= req[c] + EPS {
+                                    consider_a(&mut ba, c, self.a_arr[idx], self.a_flow[idx], s);
                                 } else {
-                                    // As `Nf_ManCutMatchOne`, D and A both
-                                    // see the leaves' A where it meets the
-                                    // required time.
-                                    let (a, f) = self.eval_match_a(cut, x, req[c]);
-                                    consider_d(&mut bd, c, a, f, s);
-                                    consider_a(&mut ba, c, a, f, s);
+                                    consider_a(&mut ba, c, self.d_arr[idx], self.d_flow[idx], s);
+                                }
+                            }
+                        }
+                        _ => {
+                            for c in 0..2 {
+                                let key = if c == 0 { t } else { !t };
+                                let [cells, sgs] = self.m.lookup_split(key);
+                                let range = match (pass, lazy) {
+                                    (0, true) => cells,
+                                    (0, false) => cells.start..sgs.end,
+                                    _ if ba[c].2 != Sel::None && ba[c].0 <= req[c] + EPS => 0..0,
+                                    _ => sgs,
+                                };
+                                for mi in range {
+                                    let x = &self.m.matches()[mi as usize];
+                                    let s = Sel::Gate {
+                                        cut: ci as u16,
+                                        mat: mi,
+                                    };
+                                    if first {
+                                        let (a, f) = self.eval_match_d(cut, x);
+                                        consider_d(&mut bd, c, a, f, s);
+                                        consider_a(&mut ba, c, a, f, s);
+                                    } else {
+                                        // As `Nf_ManCutMatchOne`, D and A both
+                                        // see the leaves' A where it meets the
+                                        // required time.
+                                        let (a, f) = self.eval_match_a(cut, x, req[c]);
+                                        consider_d(&mut bd, c, a, f, s);
+                                        consider_a(&mut ba, c, a, f, s);
+                                    }
                                 }
                             }
                         }
@@ -678,18 +766,39 @@ impl<'a> Mapper<'a> {
         }
     }
 
-    /// The implementation of phase `idx` for required time `req`: A if it
-    /// meets `req`, D otherwise (`Nf_ManSetMapRefs`).
-    fn choose(&self, idx: usize, req: f32) -> (f32, Sel) {
-        if self.a_sel[idx] != Sel::None && self.a_arr[idx] <= req + EPS {
-            (self.a_arr[idx], self.a_sel[idx])
-        } else {
-            (self.d_arr[idx], self.d_sel[idx])
+    /// The implementation of phase `idx` for required time `req`: the
+    /// first of A, D and P that meets `req` (`Nf_ManSetMapRefs` has A and
+    /// D), P if none does. With `no_inv`, inverters are skipped (P is an
+    /// inverter in at most one phase of a class).
+    ///
+    /// P, the delay round's best-delay implementation, is the guarantee:
+    /// every arrival the forward rounds assume for a leaf is the arrival of
+    /// one of its A, D or P, so a leaf's required time is met by one of
+    /// them as long as its consumer meets its own, and P meets the
+    /// required time wherever its consumer is P as well (its arrival is
+    /// the minimum). D alone is not enough after a start cover that misses
+    /// the target (ADR-022).
+    fn choose(&self, idx: usize, req: f32, no_inv: bool) -> (f32, Sel) {
+        let cands = [
+            (self.a_arr[idx], self.a_sel[idx]),
+            (self.d_arr[idx], self.d_sel[idx]),
+            (self.p_arr[idx], self.p_sel[idx]),
+        ];
+        let mut last = (self.d_arr[idx], self.d_sel[idx]);
+        for (a, s) in cands {
+            if s == Sel::None || (no_inv && s == Sel::Inv) {
+                continue;
+            }
+            if a <= req + EPS {
+                return (a, s);
+            }
+            last = (a, s);
         }
+        last
     }
 
     /// Visits class `n` of the reverse topological sweep: fixes the
-    /// implementation of its referenced phases (choosing between D and A
+    /// implementation of its referenced phases (choosing among A, D and P
     /// when `pick`), references their dependencies and propagates required
     /// times. Returns the area added.
     fn visit_refs(&mut self, n: AigNode, pick: bool) -> f64 {
@@ -712,7 +821,7 @@ impl<'a> Mapper<'a> {
             let mut m = [(0.0f32, Sel::None); 2];
             for c in 0..2 {
                 m[c] = if used[c] {
-                    self.choose(idx[c], self.req[idx[c]])
+                    self.choose(idx[c], self.req[idx[c]], false)
                 } else {
                     (self.d_arr[idx[c]], self.d_sel[idx[c]])
                 };
@@ -726,16 +835,13 @@ impl<'a> Mapper<'a> {
                 let o = 1 - c;
                 let r = self.req[idx[c]] - self.inv_delay;
                 let ro = self.req[idx[o]].min(r);
-                m[o] = self.choose(idx[o], ro);
+                m[o] = self.choose(idx[o], ro, true);
                 if m[o].1 == Sel::Inv {
-                    m[o] = (self.d_arr[idx[o]], self.d_sel[idx[o]]);
-                }
-                if m[o].1 == Sel::Inv {
-                    // Both D phases cannot be inverters; implement `c`
-                    // with its own D instead.
-                    m[c] = (self.d_arr[idx[c]], self.d_sel[idx[c]]);
+                    // `o` has nothing but an inverter; implement `c`
+                    // without one instead.
+                    m[c] = self.choose(idx[c], self.req[idx[c]], true);
                     m[o] = if used[o] {
-                        self.choose(idx[o], self.req[idx[o]])
+                        self.choose(idx[o], self.req[idx[o]], false)
                     } else {
                         (self.d_arr[idx[o]], self.d_sel[idx[o]])
                     };
@@ -843,8 +949,25 @@ impl<'a> Mapper<'a> {
         area
     }
 
-    /// An exact-area round.
-    fn exact_round(&mut self) {
+    /// An exact-area round (`Nf_ManComputeMappingEla`). In odd rounds,
+    /// classes outside the cover offer their A instead of their D to the
+    /// cones that pull them in (`Nf_ManResetMatches`). With
+    /// [`CellMapOptions::lazy_supergates`], supergates are tried only for
+    /// a phase that no cell implements within its required time.
+    fn exact_round(&mut self, round: usize) {
+        if round & 1 == 1 {
+            for oi in 0..self.order.len() {
+                let n = self.order[oi];
+                let (i0, i1) = (li(n, false), li(n, true));
+                if self.refs[i0] == 0 && self.refs[i1] == 0 {
+                    for i in [i0, i1] {
+                        if !matches!(self.a_sel[i], Sel::Inv | Sel::None) {
+                            self.sel[i] = self.a_sel[i];
+                        }
+                    }
+                }
+            }
+        }
         self.update_arrivals();
         let _ = self.set_refs(0, false, false);
         self.reset_required();
@@ -866,64 +989,78 @@ impl<'a> Mapper<'a> {
                 let _ = self.ref_cone(n, c, cur, false);
                 let mut best = (INF, self.sel_arrival(n, c, cur), cur);
                 let ncuts = self.engine.cuts(n).len();
-                for ci in 0..ncuts {
-                    let cut = self.engine.cuts(n)[ci];
-                    let t = cut.truth();
-                    memo.clear();
-                    let try_sel = |me: &mut Self, s: Sel, a: f32, best: &mut (f32, f32, Sel)| {
-                        if a > req + EPS {
-                            return;
-                        }
-                        let area = me.ref_cone(n, c, s, true);
-                        let _ = me.ref_cone(n, c, s, false);
-                        if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
-                            *best = (area, a, s);
-                        }
-                    };
-                    match if t == 0 || t == u64::MAX {
-                        0
-                    } else {
-                        cut.size()
-                    } {
-                        0 => {
-                            let v = (t != 0) ^ c;
-                            try_sel(self, Sel::Const(v), 0.0, &mut best);
-                        }
-                        1 => {
-                            let compl = t != VAR_MASKS[0];
-                            let lit = cut.leaves()[0].lit_with(compl ^ c);
-                            let a = self.arr[lit.raw() as usize];
-                            try_sel(self, Sel::Wire(lit), a, &mut best);
-                        }
-                        _ => {
-                            let key = if c { !t } else { t };
-                            for mi in self.m.lookup_range(key) {
-                                let x = self.m.matches()[mi as usize];
-                                if x.area > best.0 + EPS {
-                                    continue;
-                                }
-                                let a = self.eval_match(&cut, &x);
+                let lazy = self.opts.lazy_supergates;
+                for pass in 0..2 {
+                    if pass == 1 && (!lazy || best.0 < INF) {
+                        break;
+                    }
+                    for ci in 0..ncuts {
+                        let cut = self.engine.cuts(n)[ci];
+                        let t = cut.truth();
+                        memo.clear();
+                        let try_sel =
+                            |me: &mut Self, s: Sel, a: f32, best: &mut (f32, f32, Sel)| {
                                 if a > req + EPS {
-                                    continue;
+                                    return;
                                 }
-                                let s = Sel::Gate {
-                                    cut: ci as u16,
-                                    mat: mi,
-                                };
-                                // Variants differing only in the pin
-                                // assignment have the same cone area.
-                                let area = if let Some(&(_, _, ar)) =
-                                    memo.iter().find(|&&(g, p, _)| g == x.gate && p == x.phase)
-                                {
-                                    ar
-                                } else {
-                                    let ar = self.ref_cone(n, c, s, true);
-                                    let _ = self.ref_cone(n, c, s, false);
-                                    memo.push((x.gate, x.phase, ar));
-                                    ar
-                                };
+                                let area = me.ref_cone(n, c, s, true);
+                                let _ = me.ref_cone(n, c, s, false);
                                 if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
-                                    best = (area, a, s);
+                                    *best = (area, a, s);
+                                }
+                            };
+                        match if t == 0 || t == u64::MAX {
+                            0
+                        } else {
+                            cut.size()
+                        } {
+                            0 | 1 if pass == 1 => {}
+                            0 => {
+                                let v = (t != 0) ^ c;
+                                try_sel(self, Sel::Const(v), 0.0, &mut best);
+                            }
+                            1 => {
+                                let compl = t != VAR_MASKS[0];
+                                let lit = cut.leaves()[0].lit_with(compl ^ c);
+                                let a = self.arr[lit.raw() as usize];
+                                try_sel(self, Sel::Wire(lit), a, &mut best);
+                            }
+                            _ => {
+                                let key = if c { !t } else { t };
+                                let [cells, sgs] = self.m.lookup_split(key);
+                                let range = match (pass, lazy) {
+                                    (0, true) => cells,
+                                    (0, false) => cells.start..sgs.end,
+                                    _ => sgs,
+                                };
+                                for mi in range {
+                                    let x = self.m.matches()[mi as usize];
+                                    if x.area > best.0 + EPS {
+                                        continue;
+                                    }
+                                    let a = self.eval_match(&cut, &x);
+                                    if a > req + EPS {
+                                        continue;
+                                    }
+                                    let s = Sel::Gate {
+                                        cut: ci as u16,
+                                        mat: mi,
+                                    };
+                                    // Variants differing only in the pin
+                                    // assignment have the same cone area.
+                                    let area = if let Some(&(_, _, ar)) =
+                                        memo.iter().find(|&&(g, p, _)| g == x.gate && p == x.phase)
+                                    {
+                                        ar
+                                    } else {
+                                        let ar = self.ref_cone(n, c, s, true);
+                                        let _ = self.ref_cone(n, c, s, false);
+                                        memo.push((x.gate, x.phase, ar));
+                                        ar
+                                    };
+                                    if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
+                                        best = (area, a, s);
+                                    }
                                 }
                             }
                         }
@@ -938,8 +1075,14 @@ impl<'a> Mapper<'a> {
         self.update_arrivals();
     }
 
-    fn round_stats(&mut self, kind: &'static str, round: usize, pick: bool) -> RoundStats {
-        let area = self.set_refs(round, pick, pick);
+    fn round_stats(
+        &mut self,
+        kind: &'static str,
+        round: usize,
+        pick: bool,
+        blend: bool,
+    ) -> RoundStats {
+        let area = self.set_refs(round, pick, blend);
         self.update_arrivals();
         let delay = self.cover_delay();
         RoundStats {
@@ -954,6 +1097,8 @@ impl<'a> Mapper<'a> {
         let mut rounds = Vec::new();
         // Round 0: delay (D implementations; A without required times).
         self.match_round(true)?;
+        self.p_arr.clone_from(&self.d_arr);
+        self.p_sel.clone_from(&self.d_sel);
         if self.opts.area_only {
             self.target = INF;
         } else {
@@ -965,16 +1110,30 @@ impl<'a> Mapper<'a> {
             let relaxed = d * (1.0 + self.opts.delay_relax.max(0.0));
             self.target = self.opts.delay_target.map_or(relaxed, |t| t.max(d));
         }
-        // The first cover takes D everywhere (A only in area-only mode,
-        // where the required time is infinite).
-        rounds.push(self.round_stats(if self.opts.area_only { "flow" } else { "delay" }, 0, true));
+        if self.opts.area_only {
+            // No required times: the first cover takes A everywhere.
+            rounds.push(self.round_stats("flow", 0, true, true));
+        } else if self.opts.start == RecoveryStart::DelayCover {
+            // The first cover takes D everywhere.
+            rounds.push(self.round_stats("delay", 0, true, true));
+        } else {
+            // The delay cover (for the statistics), then the area-flow
+            // cover without required times; its references and the
+            // required times of the target seed the area-flow rounds.
+            rounds.push(self.round_stats("delay", 0, true, false));
+            let target = self.target;
+            self.target = INF;
+            rounds.push(self.round_stats("start", 0, true, true));
+            self.target = target;
+            let _ = self.set_refs(0, false, false);
+        }
         for r in 0..self.opts.flow_rounds {
             self.match_round(false)?;
-            rounds.push(self.round_stats("flow", r + 1, true));
+            rounds.push(self.round_stats("flow", r + 1, true, true));
         }
-        for _ in 0..self.opts.exact_rounds {
-            self.exact_round();
-            rounds.push(self.round_stats("exact", 0, false));
+        for r in 0..self.opts.exact_rounds {
+            self.exact_round(r);
+            rounds.push(self.round_stats("exact", 0, false, false));
         }
         Ok(rounds)
     }
@@ -1088,6 +1247,7 @@ pub fn map_cells(
     let stats = CellMapStats {
         area: netlist.area(lib),
         delay: netlist.delay(lib),
+        required: f64::from(mp.target),
         cells: netlist.num_cells(),
         inverters,
         classes: mp.order.len(),
