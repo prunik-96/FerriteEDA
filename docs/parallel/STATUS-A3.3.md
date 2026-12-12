@@ -215,3 +215,10 @@ Criterion (`cargo bench -p eda-map --bench cell_map`, 4 vCPU):
   matrix line, Liberty adapter needs). Final runs on the final code:
   totals in the README section of the handoff. `genlib` fuzzed locally
   for 300 s (1.28 M runs, no crash).
+* Checked against A3.1's new `dch` (`claude/a3-1-dch-speed` at
+  `044afd7`, merged into a scratch worktree only, not into this branch):
+  `tests/cell_map.rs` passes; `epfl_cell --dch` gives 114,795.0 / 1,097.50
+  (was 118,639.0 / 1,162.80; ABC `&dch; &nf` 116,818.0 / 1,134.00) and
+  `--dch --supergates` 114,865.5 / 944.00 (ABC `&dch; &nf -p` 119,593.0 /
+  1,095.10); all 15 CEC-proven. With that `dch`, the choice flow is below
+  ABC's in both area and delay.
