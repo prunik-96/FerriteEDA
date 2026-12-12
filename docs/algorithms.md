@@ -112,3 +112,14 @@ Every row names the module that implements it.
 | Window check: candidate composed with shared nodes vs cone, exhaustive simulation | `O(cone · W)` | `O(cone · W)` | — | `lib` |
 | Splice-time exact gain: new nodes vs MFFC with the new nodes in place, graph levels | `O(candidate + MFFC)` | `O(MFFC)` | DAG-aware gain accounting (Mishchenko, Chatterjee, Brayton, DAC 2006; ABC `Dar_LibEval`) | `lib` |
 
+## eda-map
+
+`n` = AIG nodes, `K` = cut size (≤ 6), `C` = cuts per class.
+
+| Algorithm | Time | Memory | Source | Module |
+|---|---|---|---|---|
+| Choice-aware priority cuts: members' merges into one class set, phase applied, dominance, signatures, support minimisation, ranking supplied by the mapper | `O(Σ_members (C+1)² · (K + C))` per pass plus `O(K²)` per evaluated candidate | `C` cuts per live slot (frontier only, unless `keep_cuts`) | Mishchenko, Cho, Chatterjee, Brayton, ICCAD 2007; Chatterjee et al., ICCAD 2005; ABC `if` (`If_ObjPerformMappingAnd`/`Choice`, `If_CutComputeTruth`) | `cuts` |
+| Delay-optimal LUT mapping (unit delay) | one cut pass | `O(n)` | Cong and Ding, FlowMap, TCAD 1994 (labels); ABC `if` | `lut` |
+| Area recovery: area flow, exact local area by MFFC reference/dereference, under required times | one cut pass each, plus the MFFC of each evaluated cut | `O(n)` | Cong, Wu, Ding, FPGA 1999; Mishchenko, Chatterjee, Brayton, FPGA 2006; ABC `If_CutAreaFlow`, `If_CutAreaDerefed` | `lut` |
+| Required-time propagation over the mapping | `O(edges of the mapping)` | `O(n)` | ABC `If_ManComputeRequired` | `lut` |
+| LUT → AIG (ISOP of the function or its complement), BLIF `.names` writer | `O(Σ cubes · K)` | `O(cubes)` | Minato, 1992; Morreale, 1970 | `lut::network` |

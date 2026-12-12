@@ -19,3 +19,4 @@
 | [015](ADR-015-determinism.md) | Determinism: Fx hashing, seeded RNG streams, fixed reductions | Accepted |
 | [016](ADR-016-egraph.md) | eda-egraph: equality saturation on AIG windows with egg | Accepted |
 | [017](ADR-017-synth.md) | eda-synth: pass framework, ABC scripts and DAG-aware passes | Accepted |
+| [019](ADR-019-lut-mapping.md) | eda-map: choice-aware priority cuts ranked by the mapper; LUT mapping as ABC `if` with a portfolio branch | Accepted |

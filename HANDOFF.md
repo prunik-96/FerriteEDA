@@ -22,7 +22,8 @@ Cargo.toml  Cargo.lock  rust-toolchain.toml  rustfmt.toml  clippy.toml  deny.tom
 LICENSE-APACHE  LICENSE-MIT  README.md  HANDOFF.md
 .github/workflows/ci.yml        ci/bench-compare.sh
 supply-chain/{config.toml,audits.toml,imports.lock}      # cargo-vet
-docs/{algorithms.md,api-contracts.md,rl-env-plan.md}  docs/adr/{README.md,ADR-001…ADR-015}
+docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-019}
+docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.2,HANDOFF-A3.2}.md
 fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse}.rs}
 crates/eda-core/src/{lib,arena,bitset,diag,hash,index,intern,par,rng,telemetry,units}.rs
 crates/eda-query/src/lib.rs   tests/incremental_props.rs
@@ -35,6 +36,11 @@ crates/eda-sat/src/bin/eda-sat.rs  tests/solver.rs  benches/sat.rs
 crates/eda-verify/src/{lib,encode,miter,cec,mc,pdr,sec,trace,cdc,mutate}.rs
 crates/eda-verify/tests/{cec_epfl,model_checking}.rs  tests/data/epfl/*.aig (15 + LICENSE)
 crates/eda-verify/benches/verify.rs  examples/epfl_cec.rs
+crates/eda-egraph/src/{lib,lang,rules,tt,window,extract,cost}.rs
+crates/eda-synth/src/{lib,script,verify,balance,dag,rewrite,refactor,sop,resub,fraig,egraph,dch,exact}.rs
+crates/eda-synth/examples/{epfl_synth,gen_npn4}.rs  tests/synth.rs  crates/eda-ir/src/npn/library.rs
+crates/eda-map/src/{lib,error,order,cuts,lut}.rs  src/lut/network.rs
+crates/eda-map/tests/{lut_props,lut_epfl}.rs  benches/lut.rs  examples/epfl_lut.rs
 ```
 
 ## 3. Public API (signatures only; frozen)
@@ -193,6 +199,12 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
   what was read and reading it back reproduces the bytes (both fuzz
   targets check this). The reader drops every `\r` before a `\n`; the
   writer refuses names and comments that hold a `\n` or end in `\r`.
+* **Mapping.** Mappers visit choice classes in `class_order`; cut leaves
+  are class nodes and cut truth tables are functions of the class
+  representative (members' phases applied). A `LutNetwork` lists LUTs in
+  topological order. Its outputs are complemented only for constants,
+  since complements are materialised as LUTs and counted. Every mapping
+  in tests, examples and tables is CEC-proven.
 * **Errors.** Libraries: `thiserror` enums, no panics on input data;
   binaries/examples: `anyhow`. `#![forbid(unsafe_code)]` everywhere.
 
@@ -217,6 +229,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 015 | Determinism: Fx hashing, seeded `DetRng` streams via `fork`, fixed-chunk reductions |
 | 016 | `eda-egraph`: egg (deterministic), truth-table analysis + functional merging, windows with shared signals, candidates ranked by exact cost models, verified splicing |
 | 017 | `eda-synth`: append-only `PassId` registry, ABC script syntax and aliases, every pass checked (simulation or SAT CEC), required-level depth preservation, DAG-aware in-place gain, NPN-4 library from own SAT exact synthesis |
+| 019 | `eda-map`: one priority-cut engine with choices ranked by the mapper (`CutRanking`), flat recycled arena; LUT flow = ABC `if` (delay, preprocessing, area flow, exact area under required times) plus a portfolio branch; complemented outputs materialised |
 
 ## 6. Dependencies (`[workspace.dependencies]`, locked versions)
 
@@ -238,7 +251,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **226 tests pass** (unit, integration,
+* `cargo test --workspace`: **253 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -312,8 +325,14 @@ Order and mandatory interfaces:
    SAT don't-cares (`eda_sat::SatBackend`), `fraig` (`eda_verify::fraig`),
    `dch` (choices), exact synthesis, MIG algebra, retiming; scripts
    `resyn2`, `compress2rs`; every pass CEC-checked in tests.
-5. **`eda-map`** — priority-cut LUT and standard-cell mapping with choices
-   (`eda_ir::cuts`, `CutParams`), area recovery; sky130hd via `eda-liberty`.
+5. **`eda-map`** — **in progress** (track A, milestone A3, three agents:
+   `docs/parallel/A3-PLAN.md`). Done: the shared base (`class_order`,
+   `class_lit`) and LUT mapping (A3.2: choice-aware priority cuts,
+   `lut::map` as ABC `if`; EPFL 18,035 LUTs against ABC `if -K 6`
+   19,708 at equal depth; API in `docs/api-contracts.md`, ADR-019). In
+   progress: `dch` speed (A3.1), standard-cell mapping on genlib (A3.3).
+   Original brief: priority-cut LUT and standard-cell mapping with
+   choices, area recovery; sky130hd via `eda-liberty`.
 6. DoD: Verilog → sky130hd netlist with proven equivalence; EPFL AND
    count/depth vs ABC `resyn2` and `dch; if` in README; new ADRs from 016.
 
