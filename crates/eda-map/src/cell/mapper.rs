@@ -21,11 +21,16 @@
 //! 3. **Delay round**: every phase takes the variant with the earliest
 //!    arrival (load-independent delays, [`super::Pin::delay`]); ties go to
 //!    the smaller area flow.
-//! 4. **Area-flow rounds**: required times from the previous round's cover
-//!    (the global required time is the delay of the first round, or
-//!    [`CellMapOptions::delay_target`]), and each phase takes the smallest
-//!    area flow among the variants that meet its required time. Fanout
-//!    estimates blend the previous cover's references as in ABC
+//! 4. **Area-flow rounds**: every phase keeps its best-delay (D) and its
+//!    best-area-flow (A) implementation. Required times come from the
+//!    previous round's cover (the global required time is the delay of the
+//!    delay round, relaxed by [`CellMapOptions::delay_relax`], or
+//!    [`CellMapOptions::delay_target`]); when a variant is evaluated, each
+//!    leaf contributes its A if that meets the node's required time through
+//!    the variant and its D otherwise (`Nf_ManCutMatchOne`). The cover
+//!    takes A where it meets the required time and D elsewhere, in one
+//!    reverse topological sweep that also propagates required times and
+//!    counts references; fanout estimates blend those references as in ABC
 //!    (`Nf_ManSetMapRefs`).
 //! 5. **Exact-area rounds**: in reverse topological order, each used phase
 //!    is dereferenced and replaced by the variant with the smallest exact
@@ -33,9 +38,10 @@
 //!    the required time (`Nf_ManComputeMappingEla`).
 //!
 //! The cover is turned into a [`CellNetlist`] (supergates expanded into
-//! their cells). The delay never exceeds the required time after the
-//! delay round; with [`CellMapOptions::area_only`] there are no required
-//! times (as ABC `amap` and `&nf -a`).
+//! their cells). Area recovery only takes implementations that meet the
+//! required times, so the cover keeps the delay of the delay round (the
+//! property tests check it); with [`CellMapOptions::area_only`] there are
+//! no required times (as ABC `amap`).
 //!
 //! All traversals are iterative; the per-node state is struct-of-arrays
 //! indexed by the literal `2·node + phase`; the hot loops allocate nothing.
@@ -82,7 +88,7 @@ pub struct CellMapOptions {
     pub flow_rounds: usize,
     /// Exact-area rounds (ABC `&nf -A`, default 2).
     pub exact_rounds: usize,
-    /// Map for area only: no required times (ABC `&nf -a`, `amap`).
+    /// Map for area only: no required times (as ABC `amap`).
     pub area_only: bool,
     /// Required time at the outputs; `None` = the delay of the delay
     /// round. A target below that delay is raised to it.
@@ -232,7 +238,6 @@ impl CutRanking for NfRanking<'_> {
 struct Mapper<'a> {
     aig: &'a Aig,
     m: &'a Matcher,
-    lib: &'a Library,
     opts: CellMapOptions,
     engine: CutEngine,
     order: Vec<AigNode>,
@@ -348,7 +353,6 @@ impl<'a> Mapper<'a> {
         Ok(Self {
             aig,
             m,
-            lib,
             opts,
             engine,
             order,
@@ -1049,7 +1053,6 @@ impl<'a> Mapper<'a> {
             let v = sig[out.raw() as usize].unwrap_or(Signal::Const(false));
             nl.add_output(v);
         }
-        let _ = self.lib;
         Ok((nl, inverters))
     }
 }

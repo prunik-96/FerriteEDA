@@ -15,7 +15,7 @@
 | A3.3c | supergates, dominance filtering | **done** |
 | A3.3d | mapper (delay, area flow, exact area, choices), `CellNetlist`, BLIF `.gate` | **done** (on `eda_map::cuts`, merged from A3.2 `ee21fa4`) |
 | A3.3e | `examples/epfl_cell.rs` vs ABC `map`/`amap`/`&nf`; criterion bench | **done** (frontier below) |
-| A3.3f | ADR-020, `HANDOFF-A3.3.md` | in progress |
+| A3.3f | ADR-020, `HANDOFF-A3.3.md` | **done** |
 
 ## Public API
 
@@ -132,8 +132,9 @@ Totals (area, delay = sum over the 15 designs):
 | ABC `amap` | 107,328.0 | 2,358.40 | |
 | ABC `map` with `super -I 5 -L 2` | 141,298.0 | 975.40 | |
 | **ours**, default | 124,459.5 | 1,364.80 | 1.3 s |
-| ours, `--relax 1.6` | 118,739.5 | 1,384.70 | 1.4 s |
-| ours, `--no-perm` (as `&nf`) | 117,738.0 | 1,418.00 | 1.0 s |
+| ours, `--relax 1.6` | 118,668.0 | 1,384.70 | 1.4 s |
+| ours, `--no-perm` (as `&nf`) | 117,745.0 | 1,418.00 | 1.1 s |
+| ours, `--area` (no required times) | 100,729.0 | 1,942.40 | 1.7 s |
 | ours, `--supergates` | 123,740.5 | 1,206.50 | 5.8 s |
 | ours, `--supergates --relax 5` | 115,586.5 | 1,264.20 | 6.3 s |
 | ours, `--supergates --relax 14` | 108,376.0 | 1,366.70 | 6.4 s |
@@ -147,7 +148,7 @@ delay"): the default (delay-optimal) mapping dominates `&nf -p` (same
 match set) and is 1.6 % faster but 4.2 % larger than default `&nf`, which
 keeps one pin assignment per gate and so trades delay for area; with the
 delay relaxed to `&nf`'s level (`--relax 1.6`) ours is below `&nf` in both
-(−0.6 % area, −0.2 % delay), and with supergates far below (e.g. −3.3 %
+(−0.7 % area, −0.2 % delay), and with supergates far below (e.g. −3.3 %
 area and −8.9 % delay at `--relax 5`). Per design, the default loses area
 mainly on `multiplier` (38,431.5 vs 34,320.0 at 204.7 vs 207.4) and
 `voter`; all others are within ±3 % or better. With choices the inputs
@@ -209,3 +210,8 @@ Criterion (`cargo bench -p eda-map --bench cell_map`, 4 vCPU):
 * A3.3e: example and bench; ABC built in the scratchpad; results above.
   ABC's `print_stats` includes fanout delays, so the test library has
   zero fanout delays (then ABC's evaluation of our BLIF equals ours).
+* A3.3f: ADR-020 and `HANDOFF-A3.3.md` (README section, HANDOFF §3/§4
+  lines, algorithms rows, api-contracts text, ADR registry row, CI fuzz
+  matrix line, Liberty adapter needs). Final runs on the final code:
+  totals in the README section of the handoff. `genlib` fuzzed locally
+  for 300 s (1.28 M runs, no crash).

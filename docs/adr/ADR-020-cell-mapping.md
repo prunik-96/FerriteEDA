@@ -103,9 +103,11 @@ reproduces our area and delay exactly). Totals over the 15 designs:
 | ABC `&nf -p` (all pin permutations) | 126,313.5 | 1,364.80 |
 | ABC `map` | 124,243.0 | 1,366.50 |
 | ABC `amap` | 107,328.0 | 2,358.40 |
-| ours, default (delay-optimal, all pin permutations) | 124,462.0 | 1,364.80 |
-| ours, delay relaxed 1.6 % | 118,739.5 | 1,384.70 |
-| ours, without pin permutations (as `&nf`) | 117,738.0 | 1,418.00 |
+| ABC `map` with `super -I 5 -L 2` supergates | 141,298.0 | 975.40 |
+| ours, default (delay-optimal, all pin permutations) | 124,459.5 | 1,364.80 |
+| ours, delay relaxed 1.6 % | 118,668.0 | 1,384.70 |
+| ours, without pin permutations (as `&nf`) | 117,745.0 | 1,418.00 |
+| ours, area only (no required times; ABC `amap` 107,328.0 / 2,358.40) | 100,729.0 | 1,942.40 |
 | ours, supergates | 123,740.5 | 1,206.50 |
 | ours, supergates, delay relaxed 5 % | 115,586.5 | 1,264.20 |
 | ours, supergates, delay relaxed 14 % | 108,376.0 | 1,366.70 |
@@ -115,8 +117,12 @@ Ours dominates `&nf -p` (same matches) at its delay; against default
 delay for area) the default is 4.2 % larger and 1.6 % faster, and with
 the delay relaxed to `&nf`'s level both area and delay are below `&nf`.
 With supergates the mapper is 13 % faster than `&nf` at 3.6 % more area,
-or below `&nf` in both by a wide margin when relaxed. Mapping time:
-1.4 s for the 15 designs without supergates, 5.9 s with them.
+or below `&nf` in both by a wide margin when relaxed. Area-only mapping is
+below `amap` in both (−6.1 % area, −17.6 % delay). ABC's `map` with its
+own, much larger supergate library is faster still (975 vs 1,207) at 14 %
+more area than ours with supergates; our supergate generator keeps far
+fewer supergates (383 vs a 25 MB `.super` file). Mapping time:
+1.3 s for the 15 designs without supergates, 5.6 s with them.
 
 **Liberty.** A Liberty adapter (after track B's `eda-liberty`, milestone
 B1) builds `cell::Library` from `eda_liberty::Library`: every
