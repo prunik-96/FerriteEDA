@@ -205,7 +205,6 @@ impl Cut {
 
 /// Parameters of the cut engine.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct CutParams {
     /// Maximum leaves per cut (`K`), `1..=6`.
     pub max_leaves: usize,
@@ -746,7 +745,7 @@ fn insert<C: Copy>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use eda_ir::cuts::cone_truth;

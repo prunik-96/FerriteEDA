@@ -27,5 +27,8 @@ pub enum MapError {
     /// An error of the cut engine ([`crate::cuts`]).
     #[error(transparent)]
     Cuts(#[from] crate::cuts::CutError),
+    /// An error of the LUT mapper ([`crate::lut`]).
+    #[error(transparent)]
+    Lut(#[from] crate::lut::LutError),
     // A3.3 (standard-cell mapping): variants below.
 }

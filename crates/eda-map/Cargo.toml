@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 eda-core.workspace = true
 eda-ir.workspace = true
+eda-query.workspace = true
 eda-verify.workspace = true
 thiserror.workspace = true
 
