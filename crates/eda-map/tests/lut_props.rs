@@ -108,11 +108,14 @@ proptest! {
             prop_assert!(l.fanins.len() <= k);
         }
         prop_assert!(equivalent(&g, &m));
-        // Area recovery keeps the depth of the delay pass.
+        // The delay pass sets the target and area recovery never exceeds
+        // it. The result can be shallower: support minimisation drops
+        // inputs a LUT does not depend on, which can beat the structural
+        // optimum (seed 753684 in the regression file: depth 2, target 3).
         if !area_only {
-            prop_assert_eq!(Some(m.network.depth()), m.stats.target);
             let first = m.stats.passes[0].depth;
-            prop_assert_eq!(m.network.depth(), first);
+            prop_assert_eq!(Some(first), m.stats.target);
+            prop_assert!(m.network.depth() <= first);
         }
         // The BLIF text reads back (eda-ir's reader) as the same function.
         let back = eda_ir::io::read_blif(&m.network.to_blif()).unwrap();
