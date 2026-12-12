@@ -14,6 +14,7 @@ eda-ir = { path = "../crates/eda-ir" }
 eda-sat = { path = "../crates/eda-sat" }
 eda-core = { path = "../crates/eda-core" }
 eda-map = { path = "../crates/eda-map" }
+eda-liberty = { path = "../crates/eda-liberty" }
 
 # Kept out of the main workspace: cargo-fuzz needs nightly and sanitizer flags.
 [workspace]
@@ -57,6 +58,13 @@ bench = false
 [[bin]]
 name = "genlib"
 path = "fuzz_targets/genlib.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "liberty"
+path = "fuzz_targets/liberty.rs"
 test = false
 doc = false
 bench = false

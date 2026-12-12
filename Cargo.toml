@@ -15,6 +15,8 @@ members = [
     "crates/eda-egraph",
     "crates/eda-synth",
     "crates/eda-map",
+    # Track B
+    "crates/eda-liberty",
 ]
 exclude = ["fuzz"]
 
@@ -38,6 +40,8 @@ eda-verify = { path = "crates/eda-verify", version = "0.1.0" }
 eda-egraph = { path = "crates/eda-egraph", version = "0.1.0" }
 eda-synth = { path = "crates/eda-synth", version = "0.1.0" }
 eda-map = { path = "crates/eda-map", version = "0.1.0" }
+# Track B
+eda-liberty = { path = "crates/eda-liberty", version = "0.1.0" }
 
 # Core third-party dependencies (versions are pinned by Cargo.lock; see ADR-008).
 rustc-hash = "2.1"
