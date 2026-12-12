@@ -80,14 +80,16 @@ spelled out; every result of ours CEC-proven; tables in `README.md`):
 | | ours | ABC |
 |---|---:|---:|
 | `rw` | **80,780** (0.30 s) | 84,646 (0.69 s) |
-| `rf` | **84,829** (1.11 s) | 85,808 (0.71 s) |
+| `rf` | **84,829** (0.49 s) | 85,808 (0.71 s) |
 | `rs -K 8 -N 2` | **78,735** (0.49 s) | 79,759 (0.36 s) |
-| `resyn2` | **77,652** (3.42 s) | 78,110 (3.60 s) |
-| `resyn2rs` | **74,832** (6.94 s) | 74,845 (6.03 s) |
-| `compress2rs` | 74,838 (6.98 s) | **74,828** (6.14 s) |
+| `resyn2` | **77,652** (1.88 s) | 78,110 (3.60 s) |
+| `resyn2rs` | **74,832** (5.15 s) | 74,845 (6.03 s) |
+| `compress2rs` | 74,838 (5.26 s) | **74,828** (6.14 s) |
 
-At the end of A2, `dch` took 28 s against ABC's 7 s; A3.1 brought it to
-6.9 s (below). The library has 1,684 structures (12,093 gates); minimum AND counts
+Times are after A3.1's factoring memo in `rf` (A2 ended with `rf` 1.11 s,
+`resyn2` 3.42 s, `resyn2rs` 6.94 s, `compress2rs` 6.98 s; AND counts
+unchanged). At the end of A2, `dch` took 28 s against ABC's 7 s; A3.1
+brought it to 4.8 s (below). The library has 1,684 structures (12,093 gates); minimum AND counts
 per class: 0: 2, 1: 1, 2: 2, 3: 7, 4: 9, 5: 24, 6: 30, 7: 61, 8: 45,
 9: 37, 10: 4.
 
@@ -109,11 +111,12 @@ choice invariant mappers may rely on is the one `Aig::check` verifies.
 All numbers on the 15 EPFL designs against ABC `ff1075f`, every result
 of ours CEC-proven (tables in `README.md`).
 
-* **A3.1 `dch` speed** (ADR-018): 25.8 s → 6.9 s, ABC 6.9 s
-  (`multiplier` 2.3 s against 1.1–1.3 s); 16,040 classes / 16,562 members
+* **A3.1 `dch` speed** (ADR-018): 25.8 s → 4.8 s, ABC 6.9 s
+  (`multiplier` 1.27 s against 1.1–1.3 s); 16,040 classes / 16,562 members
   (ABC 15,607 / 17,758). The choice graph is rebuilt in topological order
   over representatives as ABC `Dch_DeriveChoiceAig`; `eda-ir` gained
-  `ChoiceScratch` and `Aig::in_choice_tfi_with`.
+  `ChoiceScratch` and `Aig::in_choice_tfi_with`. `rf` memoises factored
+  forms (identical results): `rf` 1.10 → 0.49 s, `resyn2` 3.37 → 1.88 s.
 * **A3.2 LUT mapping** (ADR-019): one choice-aware priority-cut engine
   (`eda_map::cuts`) and `lut::map` as ABC `if`. LUT-6, ours vs ABC:
   input 18,035 / 348 vs 19,708 / 348; `resyn2` 17,354 / 309 vs
@@ -127,5 +130,5 @@ of ours CEC-proven (tables in `README.md`).
   114,817 / 1,097.5 against `&dch; &nf` 116,818 / 1,134.0.
 
 Open: the Liberty adapter and sky130hd need `eda-liberty` (track B).
-Possible speed work: `rf` is about 15× slower than ABC `drf` on
-`multiplier`, and the snapshots are 70 % of `dch`'s time.
+Of `dch`'s remaining time 56 % is the snapshots and 41 % the sweep,
+mostly SAT time on hard queries.

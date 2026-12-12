@@ -246,7 +246,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 015 | Determinism: Fx hashing, seeded `DetRng` streams via `fork`, fixed-chunk reductions |
 | 016 | `eda-egraph`: egg (deterministic), truth-table analysis + functional merging, windows with shared signals, candidates ranked by exact cost models, verified splicing |
 | 017 | `eda-synth`: append-only `PassId` registry, ABC script syntax and aliases, every pass checked (simulation or SAT CEC), required-level depth preservation, DAG-aware in-place gain, NPN-4 library from own SAT exact synthesis |
-| 018 | dch: choice graph rebuilt in topological order over representatives (one cycle-check direction), epoch-stamped marks, unchecked class transfer in compact, own equivalence sweep with cut-based proofs; ABC's snapshots |
+| 018 | dch: choice graph rebuilt in topological order over representatives (one cycle-check direction), epoch-stamped marks, unchecked class transfer in compact, own equivalence sweep with cut-based proofs; ABC's snapshots; factoring memo in `rf` |
 | 019 | `eda-map`: one priority-cut engine with choices ranked by the mapper (`CutRanking`), flat recycled arena; LUT flow = ABC `if` (delay, preprocessing, area flow, exact area under required times) plus a portfolio branch; complemented outputs materialised |
 | 020 | `eda-map` cell mapping: genlib library model (load-independent pin delays), `&nf`-style Boolean matching of all pin permutations and phases with phase-aware dominance, supergates, ABC `&nf` flow (D/A per phase, area flow, exact area) on the shared cut engine, mapped BLIF for ABC cross-checks |
 
@@ -352,8 +352,8 @@ Order and mandatory interfaces:
    libraries (A3.3: matching, supergates, `map_cells`; ADR-020; own
    37-cell library: area/delay 124,460 / 1,364.8 against ABC `&nf`
    119,474 / 1,387.2, and 118,668 / 1,384.7 with 1.6 % delay
-   relaxation); `dch` at ABC speed (A3.1: 6.9 s, ADR-018). API in
-   `docs/api-contracts.md`. Next: the Liberty adapter and sky130hd once
+   relaxation); `dch` faster than ABC (A3.1: 4.8 s against 6.9 s,
+   ADR-018). API in `docs/api-contracts.md`. Next: the Liberty adapter and sky130hd once
    `eda-liberty` (track B) exists.
    Original brief: priority-cut LUT and standard-cell mapping with
    choices, area recovery; sky130hd via `eda-liberty`.

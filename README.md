@@ -235,22 +235,23 @@ Passes and scripts (total ANDs over the 15 designs, from 87 785):
 | `b` | **85 744** | 0.03 s | 87 081 | < 0.05 s |
 | `rw` | **80 780** | 0.30 s | 84 646 | 0.69 s |
 | `rwz` | **80 226** | 0.34 s | 82 484 | 0.81 s |
-| `rf` | **84 829** | 1.11 s | 85 808 | 0.71 s |
+| `rf` | **84 829** | **0.49 s** | 85 808 | 0.71 s |
 | `rs -K 6` | **82 991** | 0.22 s | 84 573 | 0.17 s |
 | `rs -K 8 -N 2` | **78 735** | 0.49 s | 79 759 | 0.36 s |
-| `resyn2` | **77 652** | 3.42 s | 78 110 | 3.60 s |
-| `resyn2rs` | **74 832** | 6.94 s | 74 845 | 6.03 s |
-| `compress2rs` | 74 838 | 6.98 s | **74 828** | 6.14 s |
+| `resyn2` | **77 652** | **1.88 s** | 78 110 | 3.60 s |
+| `resyn2rs` | **74 832** | **5.15 s** | 74 845 | 6.03 s |
+| `compress2rs` | 74 838 | **5.26 s** | **74 828** | 6.14 s |
 | `eg` (e-graph, ADR-016) | 83 413 | 5.26 s (4 threads) | — | — |
 
 Times (4 vCPU Xeon 2.3 GHz): ours are the summed pass times, single-threaded
 except `eg`; ABC's are the 15 runs minus the same runs with only `read;
-strash` (0.46 s). `dch` (structural choices for mapping, ADR-018)
-takes 6.9 s on the 15 designs against 6.9 s for ABC `dch` (7.3 s with
-reading); `multiplier` 2.3 s against 1.1–1.3 s. It forms 16,040 classes
+strash` (0.46 s). `rf` memoises factored forms per (cut size, function)
+for the pass (ADR-018). `dch` (structural choices for mapping, ADR-018)
+takes 4.8 s on the 15 designs against 6.9 s for ABC `dch` (7.3 s with
+reading); `multiplier` 1.27 s against 1.1–1.3 s. It forms 16,040 classes
 with 16,562 members (ABC: 15,607 / 17,758) in 123,198 ANDs (ABC: 123,530);
-every result is CEC-proven and bit-identical across runs. 70 % of its time
-is the snapshot passes (`rw; rf; b; rwz`, then `resyn2`, as ABC). We have
+every result is CEC-proven and bit-identical across runs. Its snapshots
+are ABC's (`rw; rf; b; rwz`, then `resyn2`). We have
 not yet analysed why `rw` saves more than ABC `rewrite`; the candidates
 are the library (up to 12 structures per class, including the size/depth
 Pareto front, all evaluated in place) and cuts of 2–4 leaves. Pass
