@@ -1,0 +1,37 @@
+[package]
+name = "eda-sat"
+description = "FerriteEDA SAT layer: a CDCL solver (two-watched literals, VSIDS/LRB/CHB, Glucose/Luby restarts, LBD-tiered clause database, subsumption, bounded variable elimination, vivification), incremental solving with assumptions, UNSAT cores, DRAT proofs, DIMACS I/O, and an optional CaDiCaL backend."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# CaDiCaL backend via FFI (builds the vendored C++ sources; needs a C++ compiler).
+cadical = ["dep:cadical"]
+
+[dependencies]
+eda-core.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+cadical = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+criterion.workspace = true
+
+[[bin]]
+name = "eda-sat"
+path = "src/bin/eda-sat.rs"
+
+[[bench]]
+name = "sat"
+harness = false
+
+[lints]
+workspace = true
