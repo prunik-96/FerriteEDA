@@ -14,7 +14,7 @@
 | A3.2b | `eda_map::lut`: delay mapping, area flow, exact area, `LutNetwork` | **done** |
 | A3.2c | choices (`dch` output), soundness tests | **done** (numbers below; ABC on our output pending) |
 | A3.2d | `examples/epfl_lut.rs` vs ABC, criterion bench | example + bench done; ABC cross-check pending |
-| A3.2e | ADR-019, `HANDOFF-A3.2.md` | — |
+| A3.2e | ADR-019, `HANDOFF-A3.2.md` | **done** (to be refreshed with the ABC cross-check) |
 
 ## Public API
 
@@ -175,3 +175,6 @@ a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
   and CEC-checked, determinism), EPFL integration test (all 15 designs
   CEC, small designs after `dch` in delay and area mode, BLIF read back),
   `examples/epfl_lut.rs`, `benches/lut.rs`. MSRV 1.88 check passes.
+* A3.2e: `docs/adr/ADR-019-lut-mapping.md` and
+  `docs/parallel/HANDOFF-A3.2.md` (README tables, HANDOFF §3/§4/§5 lines,
+  algorithms rows, api-contracts text, ADR registry row).
