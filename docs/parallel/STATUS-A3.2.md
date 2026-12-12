@@ -132,12 +132,20 @@ numbers from the coordinator (ABC `ff1075f`). Time is our mapper only.
 | input vs `if -K 6` | **18,035** | 348 | 19,708 | 348 | 1.54 s (ABC 1.9 s incl. reading) |
 | our `resyn2` vs ABC `resyn2; if -K 6` | **17,354** | **309** | 18,447 | 313 | 1.31 s |
 | our `dch` vs ABC `dch; if -K 6` | **17,401** | **300** | 18,809 | 304 | 3.03 s |
-| our `dch`, `-a` vs ABC `dch; if -K 6 -a` | **16,228** | **550** | 18,477 | 676 | 1.77 s |
+| our `dch`, `-a` vs ABC `dch; if -K 6 -a` | **16,094** | **540** | 18,477 | 676 | 3.45 s |
 
 Per-design gaps where ABC is better:
-* input `priority` 230 vs 219 (same depth 31): area recovery converges at
-  229–230 from both starting mappings (more passes or C = 16 give 225);
-  ABC's delay mapping of this long chain leaves more slack. Open.
+* input `priority` 230 vs 219 (same depth 31). ABC's `if -v` trace
+  (from the coordinator) shows the same three delay passes as ours
+  (268, 307, 290 LUTs); it then reaches flow 272, exact 221/219. Two
+  defaults of ABC we do not use explain it: edge tie-breaking (`-e`,
+  `LutParams::edge`: with it we reach exact 225/222, final 223) and
+  expansion/reduction of the mapped cuts after every pass (the `E`
+  lines, `If_ManImproveMapping`, 1–2 LUTs here). Edge tie-breaking is off
+  by default because it costs 4 % overall (input total 18,829 against
+  18,035: `multiplier` 5,904 vs 5,624, `square` 3,960 vs 3,458, `voter`
+  2,361 vs 2,173), and adding it as a third portfolio branch would win 7
+  LUTs in total.
 * `resyn2` `cavlc` 131 vs 121, `i2c` 333 vs 322: different graphs (our
   `resyn2` vs ABC's); to be separated with ABC `if` on our graph.
 * `dch` `i2c` depth 4 vs 3, `max` 35 vs 34: the choices our `dch` offers
@@ -182,3 +190,8 @@ a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
 * Fix: the cut arena kept growing by one peak per pass (the free list was
   emptied instead of refilled between passes); now it is reused, tested
   by `arena_capacity()` staying equal across passes.
+* Area-only mode gets a portfolio branch too: recovery from a
+  delay-ranked first pass (priority input: 258 → 221 LUTs; EPFL after
+  `dch`: 16,228/550 → 16,094/540, map time 1.8 → 3.5 s).
+* `LutParams::edge` (ABC `-e`): edge flow and exact edges as the tie-break
+  after area. Measured on and off (above); off by default.

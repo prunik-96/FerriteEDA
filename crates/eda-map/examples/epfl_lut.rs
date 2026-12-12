@@ -206,6 +206,7 @@ fn params_from_env() -> LutParams {
                 "min" => p.minimize_support = v != 0,
                 "relax" => p.relax_percent = v as u32,
                 "portfolio" => p.portfolio = v != 0,
+                "edge" => p.edge = v != 0,
                 _ => panic!("unknown LUT_PARAMS key {k}"),
             }
         }

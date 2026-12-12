@@ -82,11 +82,18 @@ pub struct LutParams {
     pub flow_passes: usize,
     /// Exact-area passes (default 2).
     pub exact_passes: usize,
-    /// With [`Self::preprocess`], also run area recovery from the mapping
-    /// of the first delay pass and keep whichever result has fewer LUTs
-    /// (default on). The extra delay passes help most designs and hurt a
-    /// few (long chains such as EPFL `priority`); this takes the better of
-    /// both for about 1.5× the time.
+    /// Break area ties by edges (LUT inputs; ABC `-e`, ABC's default).
+    /// Off by default: on the EPFL suite it gives 4 % more LUTs overall
+    /// (18,829 against 18,035 on the inputs), although it helps chains
+    /// such as `priority` (223 against 230).
+    pub edge: bool,
+    /// Also run area recovery from a second starting mapping and keep
+    /// whichever result has fewer LUTs (default on): with
+    /// [`Self::preprocess`], from the first delay pass's mapping (the
+    /// extra delay passes help most designs and hurt a few long chains
+    /// such as EPFL `priority`); with [`Self::area_only`], from a
+    /// delay-ranked first pass instead of the area-flow-ranked one. About
+    /// 1.5× the time.
     pub portfolio: bool,
     /// Relax the depth target by this percentage of the optimum found by
     /// the delay pass (default 0).
@@ -112,6 +119,7 @@ impl Default for LutParams {
             preprocess: true,
             flow_passes: 1,
             exact_passes: 2,
+            edge: false,
             portfolio: true,
             relax_percent: 0,
             delay_target: None,
@@ -207,6 +215,9 @@ enum Kind {
 struct Cost {
     delay: u32,
     area: f32,
+    /// Edge flow, or the exact number of LUT inputs the cut adds (ABC
+    /// `-e`, on by default): the tie-break after area.
+    edge: f32,
     ave_refs: f32,
     size: u8,
 }
@@ -233,6 +244,7 @@ struct State {
     arrival: Vec<u32>,
     required: Vec<u32>,
     flow: Vec<f32>,
+    edge_flow: Vec<f32>,
     refs: Vec<u32>,
     struct_refs: Vec<u32>,
     est: Vec<f32>,
@@ -273,6 +285,25 @@ impl State {
         f.min(1e32)
     }
 
+    /// Edge flow (ABC `If_CutEdgeFlow`): the cut's inputs plus its
+    /// leaves' edge flows shared among their estimated fanouts.
+    #[inline]
+    fn cut_edge_flow(&self, cut: &Cut) -> f32 {
+        let mut f = cut.size() as f32;
+        for l in cut.leaves() {
+            let i = l.index();
+            if !self.is_class[i] {
+                continue;
+            }
+            f += if self.refs[i] == 0 || self.est[i] <= 0.0 {
+                self.edge_flow[i]
+            } else {
+                self.edge_flow[i] / self.est[i]
+            };
+        }
+        f.min(1e32)
+    }
+
     #[inline]
     fn ave_refs(&self, cut: &Cut) -> f32 {
         if cut.size() == 0 {
@@ -285,8 +316,9 @@ impl State {
     /// References `cut` in the mapping; returns the LUTs it adds (itself
     /// and the classes whose reference count goes from 0 to 1, with their
     /// best cuts, transitively). Iterative.
-    fn ref_cut(&mut self, cut: &Cut) -> u32 {
-        let mut area = 1;
+    /// Also returns the LUT inputs (edges) added.
+    fn ref_cut(&mut self, cut: &Cut) -> (u32, u32) {
+        let (mut area, mut edges) = (1, cut.size() as u32);
         self.stack.clear();
         self.stack.extend_from_slice(cut.leaves());
         while let Some(l) = self.stack.pop() {
@@ -295,15 +327,16 @@ impl State {
             if self.refs[i] == 1 && self.is_class[i] {
                 area += 1;
                 let b = self.best[i];
+                edges += b.size() as u32;
                 self.stack.extend_from_slice(b.leaves());
             }
         }
-        area
+        (area, edges)
     }
 
     /// Inverse of [`Self::ref_cut`].
-    fn deref_cut(&mut self, cut: &Cut) -> u32 {
-        let mut area = 1;
+    fn deref_cut(&mut self, cut: &Cut) -> (u32, u32) {
+        let (mut area, mut edges) = (1, cut.size() as u32);
         self.stack.clear();
         self.stack.extend_from_slice(cut.leaves());
         while let Some(l) = self.stack.pop() {
@@ -313,15 +346,17 @@ impl State {
             if self.refs[i] == 0 && self.is_class[i] {
                 area += 1;
                 let b = self.best[i];
+                edges += b.size() as u32;
                 self.stack.extend_from_slice(b.leaves());
             }
         }
-        area
+        (area, edges)
     }
 
-    /// The area `cut` would add to the current mapping (ABC
-    /// `If_CutAreaDerefed`): referenced, then dereferenced.
-    fn area_derefed(&mut self, cut: &Cut) -> u32 {
+    /// The area and edges `cut` would add to the current mapping (ABC
+    /// `If_CutAreaDerefed`, `If_CutEdgeDerefed`): referenced, then
+    /// dereferenced.
+    fn area_derefed(&mut self, cut: &Cut) -> (u32, u32) {
         let a = self.ref_cut(cut);
         let b = self.deref_cut(cut);
         debug_assert_eq!(a, b);
@@ -331,11 +366,13 @@ impl State {
 
 /// The mapping state after a finished pass, restored when a later pass
 /// is cancelled.
+#[derive(Clone)]
 struct Snapshot {
     best: Vec<Cut>,
     has_best: Vec<bool>,
     arrival: Vec<u32>,
     flow: Vec<f32>,
+    edge_flow: Vec<f32>,
     est: Vec<f32>,
 }
 
@@ -346,6 +383,7 @@ impl Snapshot {
             has_best: st.has_best.clone(),
             arrival: st.arrival.clone(),
             flow: st.flow.clone(),
+            edge_flow: st.edge_flow.clone(),
             est: st.est.clone(),
         }
     }
@@ -355,6 +393,7 @@ impl Snapshot {
         st.has_best = self.has_best;
         st.arrival = self.arrival;
         st.flow = self.flow;
+        st.edge_flow = self.edge_flow;
         st.est = self.est;
     }
 }
@@ -363,6 +402,7 @@ struct Ranking<'s> {
     st: &'s mut State,
     kind: Kind,
     sort: Sort,
+    edge: bool,
 }
 
 impl CutRanking for Ranking<'_> {
@@ -394,14 +434,18 @@ impl CutRanking for Ranking<'_> {
         if constrained && delay > st.required[class.index()] {
             return None;
         }
-        let area = match self.kind {
-            Kind::Exact => st.area_derefed(cut) as f32,
-            _ => st.cut_flow(cut),
+        let (area, edge) = match self.kind {
+            Kind::Exact => {
+                let (a, e) = st.area_derefed(cut);
+                (a as f32, e as f32)
+            }
+            _ => (st.cut_flow(cut), st.cut_edge_flow(cut)),
         };
         let ave_refs = if constrained { st.ave_refs(cut) } else { 0.0 };
         Some(Cost {
             delay,
             area,
+            edge,
             ave_refs,
             size: cut.size() as u8,
         })
@@ -420,6 +464,11 @@ impl CutRanking for Ranking<'_> {
                 .then(cmp_f(a.area, b.area))
                 .then(a.size.cmp(&b.size)),
             Sort::Area => cmp_f(a.area, b.area)
+                .then(if self.edge {
+                    cmp_f(a.edge, b.edge)
+                } else {
+                    Ordering::Equal
+                })
                 .then(cmp_f(b.ave_refs, a.ave_refs))
                 .then(a.size.cmp(&b.size))
                 .then(a.delay.cmp(&b.delay)),
@@ -444,6 +493,7 @@ impl CutRanking for Ranking<'_> {
             let b = st.best[c];
             st.arrival[c] = st.cut_delay(&b);
             st.flow[c] = st.cut_flow(&b);
+            st.edge_flow[c] = st.cut_edge_flow(&b);
             if self.kind == Kind::Exact && st.refs[c] > 0 {
                 st.ref_cut(&b);
             }
@@ -519,6 +569,7 @@ pub fn map(aig: &Aig, params: &LutParams) -> Result<LutMapping, MapError> {
         arrival: vec![0; n],
         required: vec![UNCONSTRAINED; n],
         flow: vec![0.0; n],
+        edge_flow: vec![0.0; n],
         refs: vec![0; n],
         struct_refs: vec![0; n],
         est: vec![0.0; n],
@@ -586,31 +637,39 @@ pub fn map(aig: &Aig, params: &LutParams) -> Result<LutMapping, MapError> {
             break;
         }
     }
-    // Branch 1 (portfolio): area recovery straight from the delay pass,
-    // kept if it gives fewer LUTs.
-    if going && params.portfolio && lead.len() > 1 && !recovery.is_empty() {
+    // Branch 1 (portfolio): area recovery straight from the delay pass
+    // (in area-only mode, from a delay-ranked first pass), kept if it
+    // gives fewer LUTs.
+    if going && params.portfolio && !recovery.is_empty() && (lead.len() > 1 || params.area_only) {
         let luts_a = run.stats.passes.last().map_or(usize::MAX, |p| p.luts);
         let result_a = Snapshot::take(&st);
-        if let Some(snap) = after_delay {
+        run.branch = 1;
+        // A stop inside branch 1 falls back to branch 0's result.
+        run.last = Some(result_a.clone());
+        let mut done = if params.area_only {
+            run.pass(&mut st, "delay", first, Sort::Delay)?
+        } else if let Some(snap) = after_delay {
             snap.restore(&mut st);
             finalize_pass(&mut st, &order, &sinks);
             set_required(&mut st, &order, &sinks, run.target);
-            run.branch = 1;
-            run.last = None;
-            let mut done = true;
+            true
+        } else {
+            false
+        };
+        if done {
             for &(name, kind, sort) in &recovery {
                 if !run.pass(&mut st, name, kind, sort)? {
                     done = false;
                     break;
                 }
             }
-            let luts_b = run.stats.passes.last().map_or(usize::MAX, |p| p.luts);
-            if done && luts_b < luts_a {
-                run.stats.branch = 1;
-            } else {
-                result_a.restore(&mut st);
-                finalize_pass(&mut st, &order, &sinks);
-            }
+        }
+        let luts_b = run.stats.passes.last().map_or(usize::MAX, |p| p.luts);
+        if done && luts_b < luts_a {
+            run.stats.branch = 1;
+        } else {
+            result_a.restore(&mut st);
+            finalize_pass(&mut st, &order, &sinks);
         }
     }
     let Run {
@@ -649,7 +708,12 @@ impl Run<'_> {
         if matches!(kind, Kind::Delay { .. }) {
             st.refs.clone_from(&st.struct_refs);
         }
-        let mut ranking = Ranking { st, kind, sort };
+        let mut ranking = Ranking {
+            st,
+            kind,
+            sort,
+            edge: self.params.edge,
+        };
         match self.engine.run(&mut ranking) {
             Ok(cut_stats) => {
                 let (luts, depth) = finalize_pass(st, self.order, self.sinks);
