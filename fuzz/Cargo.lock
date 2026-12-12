@@ -93,6 +93,7 @@ version = "0.1.0"
 dependencies = [
  "eda-core",
  "eda-ir",
+ "eda-liberty",
  "eda-query",
  "eda-verify",
  "thiserror",

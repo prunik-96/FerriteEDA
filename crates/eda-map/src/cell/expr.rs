@@ -95,6 +95,15 @@ impl Algebra for AigBuild<'_> {
 }
 
 impl Expr {
+    /// The constant `value` over no variables.
+    #[must_use]
+    pub fn constant(value: bool) -> Self {
+        Self {
+            ops: vec![ExprOp::Const(value)],
+            num_vars: 0,
+        }
+    }
+
     /// Builds an expression from a postfix program over variables
     /// `0..num_vars`; `None` if the program is not well formed or uses a
     /// variable `≥ num_vars`.
