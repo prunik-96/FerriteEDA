@@ -1,0 +1,10 @@
+/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/fuzz/coverage
+*.profraw
+*.drat
+
+# ABC command history (written to the working directory when ABC runs)
+abc.history
