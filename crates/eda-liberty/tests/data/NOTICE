@@ -1,0 +1,17 @@
+sky130_fd_sc_hd_excerpt.lib is an excerpt of the SkyWater SKY130 PDK
+standard-cell library sky130_fd_sc_hd, typical corner (tt, 25 C, 1.80 V):
+
+  Source file: flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib
+  Repository:  https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
+  Commit:      122fe36e0a435d654791eea9ac736360b24ab3b3
+
+The excerpt keeps the library header (everything before the first cell)
+unchanged and the complete cell groups of these 16 cells, unchanged:
+nand2_1 nor2_1 xor2_1 mux2_1 a21oi_1 o21ai_1 maj3_1 fa_1 dfrtp_1 dfbbn_1
+edfxtp_1 sdfrtp_1 dlxtp_1 dlclkp_1 conb_1 ebufn_1 (prefix sky130_fd_sc_hd__),
+followed by the closing brace of the library group.
+
+Copyright 2020 The SkyWater PDK Authors. Licensed under the Apache License,
+Version 2.0 (see LICENSE in this directory, taken from
+https://github.com/google/skywater-pdk-libs-sky130_fd_sc_hd at commit
+ac7fb61f06e6470b94e8afdf7c25268f62fbd7b1).
