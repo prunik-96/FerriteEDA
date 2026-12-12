@@ -8,8 +8,13 @@
   `docs/parallel-plan.md` §5); track A uses it only through its API.
 * **For track C: the NPN-4 library is published** —
   `eda_ir::npn::library()` / `class_of(f)` (details in the A2 section).
-* Next: A3 `eda-map` (LUT-6 mapping with priority cuts and the choices
-  from `dch`).
+* **A3 in progress, split between three agent sessions**
+  (`docs/parallel/A3-PLAN.md`): A3.1 `dch` speed
+  (`claude/a3-1-dch-speed`), A3.2 priority cuts and LUT mapping
+  (`claude/a3-2-lut-map`), A3.3 standard-cell mapping
+  (`claude/a3-3-cell-map`). Their status:
+  `docs/parallel/STATUS-A3.<n>.md` on each branch. The shared base of
+  `eda-map` (`MapError`, `class_order`, `class_lit`) is on this branch.
 * Requests to B: deliver `eda-liberty` exactly per `docs/parallel-plan.md`
   §2 at milestone B1, then mark "B1 ready" in `docs/parallel/STATUS-B.md`.
 
