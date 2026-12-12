@@ -1,0 +1,29 @@
+[package]
+name = "eda-core"
+description = "FerriteEDA layer 0: typed indices, arenas, bitsets, physical units, diagnostics, deterministic RNG, interning, telemetry and deterministic parallel reductions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Installs a `tracing-subscriber` formatter (for binaries and examples).
+subscriber = ["dep:tracing-subscriber"]
+
+[dependencies]
+rustc-hash.workspace = true
+hashbrown.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

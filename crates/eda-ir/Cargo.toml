@@ -1,0 +1,27 @@
+[package]
+name = "eda-ir"
+description = "FerriteEDA logic IR: structurally hashed And-Inverter Graphs with choices, latches and clock domains; builders, analysis (levels, slack, k worst paths, MFFC, priority cuts, NPN), bit-parallel simulation, switching activity, AIGER/BLIF/DOT I/O, and a hierarchical cell netlist."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+eda-core.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "aig"
+harness = false
+
+[lints]
+workspace = true

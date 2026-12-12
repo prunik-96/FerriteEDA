@@ -1,0 +1,26 @@
+[package]
+name = "eda-synth"
+description = "FerriteEDA technology-independent logic synthesis: AIG optimisation passes (balancing, rewriting, refactoring, resubstitution, sweeping, choices) with an ABC-compatible script language and per-pass equivalence checks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+eda-core.workspace = true
+eda-egraph.workspace = true
+eda-ir.workspace = true
+eda-sat.workspace = true
+eda-query.workspace = true
+eda-verify.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

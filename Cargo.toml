@@ -1,0 +1,110 @@
+# FerriteEDA — AI-native EDA platform in Rust.
+#
+# Only crates that are actually implemented are workspace members (ADR-001):
+# the remaining crates of the architecture (eda-db, eda-gpu, eda-frontend, ...)
+# are added by the chat/stage that implements them, never as empty shells.
+[workspace]
+resolver = "3"
+members = [
+    "crates/eda-core",
+    "crates/eda-query",
+    "crates/eda-ir",
+    "crates/eda-sat",
+    "crates/eda-verify",
+    # Track A
+    "crates/eda-egraph",
+    "crates/eda-synth",
+    "crates/eda-map",
+    # Track B
+    "crates/eda-liberty",
+]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/prunik-96/FerriteEDA"
+authors = ["FerriteEDA contributors"]
+publish = false
+
+[workspace.dependencies]
+# Internal crates.
+eda-core = { path = "crates/eda-core", version = "0.1.0" }
+eda-query = { path = "crates/eda-query", version = "0.1.0" }
+eda-ir = { path = "crates/eda-ir", version = "0.1.0" }
+eda-sat = { path = "crates/eda-sat", version = "0.1.0" }
+eda-verify = { path = "crates/eda-verify", version = "0.1.0" }
+# Track A
+eda-egraph = { path = "crates/eda-egraph", version = "0.1.0" }
+eda-synth = { path = "crates/eda-synth", version = "0.1.0" }
+eda-map = { path = "crates/eda-map", version = "0.1.0" }
+# Track B
+eda-liberty = { path = "crates/eda-liberty", version = "0.1.0" }
+
+# Core third-party dependencies (versions are pinned by Cargo.lock; see ADR-008).
+rustc-hash = "2.1"
+hashbrown = { version = "0.16", default-features = false, features = ["inline-more"] }
+rayon = "1.11"
+thiserror = "2.0"
+tracing = { version = "0.1", default-features = false, features = ["std", "attributes"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi"] }
+anyhow = "1.0"
+miette = { version = "7.6", features = ["fancy"] }
+cadical = "0.1.16"
+# Track A: e-graphs (ADR-016). `deterministic` keeps egg's maps insertion-ordered.
+egg = { version = "0.11", default-features = false, features = ["deterministic"] }
+
+# Dev / bench.
+proptest = "1.7"
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support", "rayon"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Documented allow-list (ADR-007). Everything else in `pedantic` is enforced.
+module_name_repetitions = "allow" # `AigLit`, `SatError` ... are deliberate public names.
+similar_names = "allow"           # Algorithms use paper notation (a0/a1, b0/b1).
+many_single_char_names = "allow"  # Same: (a, b, c, s, t) as in the cited papers.
+too_many_lines = "allow"          # CDCL/IC3 core loops follow the papers' structure.
+cast_possible_truncation = "allow" # u32 indices everywhere; overflow is checked at allocation (eda-core::index).
+cast_precision_loss = "allow"     # statistics/heuristics only, never in exact arithmetic.
+doc_markdown = "allow"            # Tool names (CaDiCaL, OpenSTA, ...) appear in prose.
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "deny"
+unimplemented = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
+incremental = false
+
+[profile.bench]
+inherits = "release"
+debug = true
