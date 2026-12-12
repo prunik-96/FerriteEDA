@@ -4,7 +4,9 @@
 * Plan: `docs/parallel/A3-PLAN.md` §5 A3.1
 * Milestones: **A3.1a done** (profile below); **A3.1b done** (15 designs
   6.77 s against ABC 6.9 s; multiplier 2.34 s against ABC 1.1–1.26 s,
-  1.9–2.1×, see "A3.1b"); A3.1c in progress.
+  1.9–2.1×, see "A3.1b"); **A3.1c done** (choices vs ABC `dch -v`,
+  parameters, LUT mapping with A3.2's mapper; ADR-018,
+  `HANDOFF-A3.1.md`). A3.2's branch is merged (for the comparison).
 
 ## Public API added
 
@@ -82,17 +84,74 @@ square 3070→4012, voter 3282→2935.
 | multiplier | 1.1–1.26 s | 2.34 s | 1.94 s |
 | classes / members | — | 16,133 / 16,655 | 16,162 / 16,689 |
 
-Phases (ours, `-C 1000`, sum): snap1 1581 ms, snap2 3170 ms, sweep 1904
+After A3.1c's import order (final): 6.88 s, multiplier 2.32 s, 16,040 classes / 16,562 members, 123,198 ANDs.
+
+Phases (ours, `-C 1000`, sum, before the order change): snap1 1581 ms, snap2 3170 ms, sweep 1904
 ms, choices 88 ms, compact 12 ms. Snapshots are 70 % of the time and run
-our `rw`, `rf`, `b` (not my files; `rf` ≈ 60 % of them). Sweep: of 20,960
-candidate nodes 18,120 are proven by truth tables over a cut of ≤ 10
-leaves, 2,180 by SAT; the rest is SAT time on hard queries (sin: 1.0 s,
+our `rw`, `rf`, `b` (not my files; on multiplier `rf` is ≈ 60 % of `resyn2`). Sweep: 17,285 nodes
+proven by truth tables over a cut of ≤ 10 leaves, 1,977 by SAT (4,594
+calls, 436 refutations, 21 at the limit), 66,846 merged by hashing; the rest is SAT time on hard queries (sin: 1.0 s,
 16 queries at the limit), where `eda-sat` is ~3× slower per conflict than
 ABC's solver. Every member is mapper-distinct (16,655 against 12,353 in
 A2); results bit-identical across runs (`epfl_dch DIR 3` checks), all CEC
 ok. Tests: `eda-ir/tests/choices.rs` (add_choice against a reference
 search, scratch search, compact carries classes, compact repairs a cycle
 after `replace`), sweep soundness and determinism, dch determinism.
+
+## A3.1c — choice quality
+
+Snapshots imported in ABC's order (snapshot 3, 2, input). Totals over the
+15 designs, ours (`epfl_dch`) vs ABC `dch -v` (classes = `Choices`,
+members = `Reprs` after derivation):
+
+| | ours | ABC |
+|---|---:|---:|
+| union ANDs | 193,276 | 217,669 |
+| choice graph ANDs | 123,198 | 123,530 |
+| classes | 16,040 | 15,607 |
+| members | 16,562 | 17,758 |
+
+Per design (classes ours / ABC): adder 130/255, arbiter 15/259, bar
+602/516, cavlc 147/212, ctrl 48/56, dec 0/0, i2c 288/356, int2float
+57/69, max 760/750, multiplier 5,483/4,611, priority 239/254, router
+30/25, sin 993/834, square 4,240/4,178, voter 3,008/3,232. Where ABC has
+many more (arbiter, adder), its union is much larger (arbiter 34,042 vs
+11,901 ANDs): our snapshot passes barely change those designs.
+
+Parameters (ABC `Dch_ManSetDefaultParams` → ours): `nWords` 8 → 8;
+`nBTLimit` 1000 → 1000; `nSatVarMax` 5000 / `nCallsRecycle` 100 → same;
+`fSynthesis` 1 → snapshots on; `fLightSynth` 0 → full `resyn2`;
+`fSkipRedSupp` 0 → no filter; `fPolarFlip` → phases from simulation, as
+ABC; `fSimulateTfo` → whole-graph one-word resimulation per
+counterexample.
+
+LUT-6 mapping (A3.2's `eda_map::lut`, `epfl_lut … dch area`, every result
+CEC-proven):
+
+| | ours | ABC |
+|---|---:|---:|
+| `dch; if -K 6` | **17,415** / Σdepth 304 | 18,809 / 304 |
+| `dch; if -K 6 -a` | **15,974** / **544** | 18,477 / 676 |
+
+Variants (scratch bench, our mapper, no CEC — exploration only):
+
+| `dch` variant | LUTs | Σdepth | members | `dch` time |
+|---|---:|---:|---:|---:|
+| default (ABC scripts and order) | 17,415 | 304 | 16,562 | 7.0 s |
+| ABC scripts, A2 import order | 17,429 | 304 | 16,655 | 7.0 s |
+| `-C 100` | 17,451 | 304 | 16,689 | 6.1 s |
+| `-W 16` | 17,429 | 304 | 16,655 | 7.0 s |
+| `resyn2 \| resyn2` (A2's snapshots) | 17,277 | 300 | 11,375 | 8.4 s |
+| + third snapshot `resyn2` | 17,431 | 297 | 17,211 | 10.6 s |
+| `b \| rw; rf; b; rwz \| resyn2` | 17,458 | 304 | 17,611 | 7.6 s |
+| + third snapshot `b; rw; rwz; b; rwz; b` | 17,465 | 300 | 16,904 | 7.9 s |
+
+Old `dch` (A2) with the same mapper: 17,401 / 300 (A3.2's numbers). The
+default stays ABC's: A2's snapshots map 0.8 % smaller and 4 levels
+shallower in total but take 20 % longer than ABC's `dch`. Depth gaps
+against ABC (i2c 4 vs 3, max 36 vs 34) come from our snapshot structure
+(A3.2: ABC `if` on our graph without choices gets the same depths); an
+extra snapshot fixes max (33) at +1 s.
 
 ## Findings
 
@@ -121,3 +180,5 @@ after `replace`), sweep soundness and determinism, dch determinism.
   ABC snapshot scripts, topological derivation: 8.3 s, multiplier 2.66 s.
 * A3.1b: own sweep with cut proofs: 6.77 s, multiplier 2.34 s; dangling
   class fix in `remove_dangling`.
+* A3.1c: merged A3.2 (`claude/a3-2-lut-map`); ABC import order; LUT
+  comparison and variants; ADR-018; `HANDOFF-A3.1.md`.

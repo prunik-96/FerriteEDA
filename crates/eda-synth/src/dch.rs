@@ -254,10 +254,10 @@ pub fn dch_with(
     }
     // The most optimised snapshot first: its nodes come first in index
     // order and become the representatives; then the others, from the
-    // input on (ABC's order after its swap).
-    let last = snaps.len() - 1;
-    let mut t = snaps.swap_remove(last);
-    for s in &snaps {
+    // most optimised to the input (ABC `Dar_NewChoiceSynthesis` swaps the
+    // first and the last of input, snap1, snap2: snap2, snap1, input).
+    let mut t = snaps.pop().unwrap_or_else(|| aig.clone());
+    for s in snaps.iter().rev() {
         import(&mut t, s);
     }
     drop(snaps);
