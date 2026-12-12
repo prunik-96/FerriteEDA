@@ -12,6 +12,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 eda-ir = { path = "../crates/eda-ir" }
 eda-sat = { path = "../crates/eda-sat" }
+eda-core = { path = "../crates/eda-core" }
+eda-map = { path = "../crates/eda-map" }
 
 # Kept out of the main workspace: cargo-fuzz needs nightly and sanitizer flags.
 [workspace]
@@ -48,6 +50,13 @@ bench = false
 [[bin]]
 name = "drat_parse"
 path = "fuzz_targets/drat_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "genlib"
+path = "fuzz_targets/genlib.rs"
 test = false
 doc = false
 bench = false
