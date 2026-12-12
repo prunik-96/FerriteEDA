@@ -326,8 +326,10 @@ dependencies = [
 name = "eda-map"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "eda-core",
  "eda-ir",
+ "eda-query",
  "eda-synth",
  "eda-verify",
  "proptest",

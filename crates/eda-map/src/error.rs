@@ -24,6 +24,11 @@ pub enum MapError {
     #[error(transparent)]
     Verify(#[from] VerifyError),
     // A3.2 (cuts, LUT mapping): variants below.
-
+    /// An error of the cut engine ([`crate::cuts`]).
+    #[error(transparent)]
+    Cuts(#[from] crate::cuts::CutError),
+    /// An error of the LUT mapper ([`crate::lut`]).
+    #[error(transparent)]
+    Lut(#[from] crate::lut::LutError),
     // A3.3 (standard-cell mapping): variants below.
 }

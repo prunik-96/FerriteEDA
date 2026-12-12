@@ -21,5 +21,11 @@ pub use error::MapError;
 pub use order::{class_lit, class_order};
 
 // A3.2 (cuts, LUT mapping): modules and re-exports below.
+pub mod cuts;
+
+pub mod lut;
+
+pub use cuts::{Cut, CutEngine, CutError, CutParams, CutRanking, CutStats};
+pub use lut::{LutError, LutMapping, LutNetwork, LutParams, LutStats};
 
 // A3.3 (standard-cell mapping): modules and re-exports below.
