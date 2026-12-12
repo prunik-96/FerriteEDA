@@ -12,9 +12,9 @@
 |---|---|---|
 | A3.2a | `eda_map::cuts`: choice-aware priority cuts | **done** |
 | A3.2b | `eda_map::lut`: delay mapping, area flow, exact area, `LutNetwork` | **done** |
-| A3.2c | choices (`dch` output), soundness tests | **done** (numbers below; ABC on our output pending) |
-| A3.2d | `examples/epfl_lut.rs` vs ABC, criterion bench | example + bench done; ABC cross-check pending |
-| A3.2e | ADR-019, `HANDOFF-A3.2.md` | **done** (to be refreshed with the ABC cross-check) |
+| A3.2c | choices (`dch` output), soundness tests | **done** |
+| A3.2d | `examples/epfl_lut.rs` vs ABC, criterion bench | **done** (ABC cross-check by the coordinator) |
+| A3.2e | ADR-019, `HANDOFF-A3.2.md` | **done** |
 
 ## Public API
 
@@ -89,7 +89,8 @@ pub struct LutParams {            // Default = ABC `if -K 6`
     pub preprocess: bool,         // ABC fPreprocess: two extra delay passes (true)
     pub flow_passes: usize,       // area-flow passes (1)
     pub exact_passes: usize,      // exact-area passes (2)
-    pub portfolio: bool,          // also recover area from the first delay mapping, keep the smaller (true)
+    pub edge: bool,               // edge tie-break after area, ABC -e (false)
+    pub portfolio: bool,          // second area-recovery branch (from the first delay mapping; area-only: from a delay pass), keep the smaller (true)
     pub relax_percent: u32,       // depth relaxation over the optimum (0)
     pub delay_target: Option<u32>,// depth target when above the optimum (None)
     pub minimize_support: bool,   // drop unused cut leaves (true)
@@ -213,3 +214,5 @@ a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
   `dch`: 16,228/550 → 16,094/540, map time 1.8 → 3.5 s).
 * `LutParams::edge` (ABC `-e`): edge flow and exact edges as the tie-break
   after area. Measured on and off (above); off by default.
+* Final CEC-proven rerun at this commit; HANDOFF tables refreshed with the
+  counting convention and the ABC cross-check.

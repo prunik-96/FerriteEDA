@@ -16,14 +16,21 @@ as dependencies, `criterion` as a dev-dependency, `[[bench]] lut`),
 
 ### eda-map: LUT-6 mapping of the EPFL suite (`--example epfl_lut`)
 
-Our mapper (`eda_map::lut::map`, defaults = ABC `if -K 6`: delay pass,
+Our mapper (`eda_map::lut::map`, defaults = ABC `if -K 6`: a delay pass,
 ABC's two preprocessing delay passes, one area-flow and two exact-area
 passes under required times, plus a portfolio branch of area recovery
 from the first delay mapping) against ABC `ff1075f`. Every mapping of
-ours is proven equivalent to the design with `eda_verify::cec`. The
-`resyn2` and `dch` rows compare each tool after its own synthesis. Time
-is our mapper alone; ABC `if -K 6` takes 1.9 s for the 15 designs,
-reading included. Bold: the better value.
+ours is proven equivalent to the design with `eda_verify::cec`; ABC's
+`read_blif; cec` agrees on all 60. The `resyn2` and `dch` tables compare
+each tool after its own synthesis. Time is our mapper alone; ABC
+`if -K 6` takes 1.9 s for the 15 designs, reading included. Bold: the
+better value.
+
+Counting convention: our LUTs include those added for complemented
+outputs (2 on the inputs) and do not count outputs driven directly by a
+constant or an input. ABC's `nd` counts those outputs too (+45 over the
+suite). Like for like on the inputs: ours 18,035 against ABC's final-pass
+area 19,663, or ours as ABC counts it (18,080) against ABC `nd` 19,708.
 
 Input (`read; strash`), ours vs ABC `if -K 6`:
 
@@ -46,7 +53,7 @@ Input (`read; strash`), ours vs ABC `if -K 6`:
 | voter | 13 758 | 0 | **2 173** | 17 | 2 826 | 17 |
 | **total** | | | **18 035** | 348 | 19 708 | 348 |
 
-Our mapping time: 1.54 s.
+Our mapping time: 1.60 s.
 
 
 Our `resyn2` then our mapper, vs ABC `resyn2; if -K 6`:
@@ -70,7 +77,7 @@ Our `resyn2` then our mapper, vs ABC `resyn2; if -K 6`:
 | voter | 9 429 | 0 | **1 444** | **12** | 1 785 | 13 |
 | **total** | | | **17 354** | **309** | 18 447 | 313 |
 
-Our mapping time: 1.31 s.
+Our mapping time: 1.32 s.
 
 
 Our `dch` then our mapper, vs ABC `dch; if -K 6`:
@@ -94,7 +101,7 @@ Our `dch` then our mapper, vs ABC `dch; if -K 6`:
 | voter | 25 422 | 8 552 | **1 447** | 12 | 1 527 | 12 |
 | **total** | | | **17 401** | **300** | 18 809 | 304 |
 
-Our mapping time: 3.03 s.
+Our mapping time: 3.06 s.
 
 
 Our `dch` then our mapper with `area_only`, vs ABC `dch; if -K 6 -a`:
@@ -108,29 +115,40 @@ Our `dch` then our mapper with `area_only`, vs ABC `dch; if -K 6 -a`:
 | ctrl | 252 | 63 | **28** | 2 | 29 | 2 |
 | dec | 304 | 0 | **272** | 2 | 287 | 2 |
 | i2c | 2 449 | 655 | 322 | **7** | **305** | 8 |
-| int2float | 454 | 91 | **43** | 5 | 45 | 5 |
+| int2float | 454 | 91 | **41** | **4** | 45 | 5 |
 | max | 7 202 | 3 275 | **695** | 124 | 703 | **105** |
 | multiplier | 68 605 | 39 920 | **4 816** | **114** | 5 719 | 126 |
-| priority | 1 738 | 461 | **167** | **27** | 182 | 40 |
-| router | 542 | 64 | **49** | **8** | 77 | 15 |
+| priority | 1 738 | 461 | **164** | **22** | 182 | 40 |
+| router | 542 | 64 | **47** | **8** | 77 | 15 |
 | sin | 14 706 | 7 193 | **1 295** | **68** | 1 436 | 75 |
 | square | 32 665 | 11 254 | **3 441** | **80** | 4 372 | 123 |
-| voter | 25 422 | 8 552 | **1 689** | **19** | 1 842 | 20 |
-| **total** | | | **16 228** | **550** | 18 477 | 676 |
+| voter | 25 422 | 8 552 | **1 562** | **15** | 1 842 | 20 |
+| **total** | | | **16 094** | **540** | 18 477 | 676 |
 
-Our mapping time: 1.77 s.
+Our mapping time: 3.43 s.
+
+Mapping alone, on identical graphs (ABC `if -K 6` run on the graphs we
+mapped): inputs 19,569 / 348 against our 18,035 / 348 (−7.8 %); our
+`resyn2` graphs 18,249 / 309 against 17,354 / 309 (−4.9 %).
 
 `cargo bench -p eda-map --bench lut`: one delay-ranked pass of the cut
 engine (K = 6, C = 8, truth tables) on a 32×32 array multiplier (9,792
-ANDs) 13.7 ms (static `eda_ir::cuts` 14.6 ms); the whole default flow
-130 ms; EPFL `multiplier` 550 ms.
+ANDs) takes 13.7 ms (static `eda_ir::cuts`: 14.6 ms). The whole default
+flow takes 130 ms there, and 550 ms on EPFL `multiplier`.
 
-Gaps where ABC is better: input `priority` (230 vs 219 LUTs, same depth;
-area recovery converges at 229–230 from both starting mappings); after
-`resyn2`, `cavlc` and `i2c` (different graphs: ours vs ABC's `resyn2`);
-after `dch`, depth of `i2c` (4 vs 3) and `max` (35 vs 34), which come from
-the choices `dch` offers. ABC `if` on our synthesised graphs (run by
-`LUT_OUT=<dir>`, then `<dir>/abc_check.sh`) separates the two.
+Where ABC is better, and why:
+* input `priority` (230 vs 219 LUTs, same depth). ABC breaks area ties by
+  edges (`-e`) and expands/reduces mapped cuts after every pass. Our
+  `LutParams::edge` reaches 223, but it costs 4 % over the suite, so it
+  is off by default.
+* after `resyn2`, `cavlc` (131 vs 121) and `i2c` (333 vs 322). These come
+  from synthesis: on our graphs ABC maps 132 and 347.
+* after `dch`, the depth of `i2c` (4 vs 3) and `max` (35 vs 34). These
+  come from the choices our `dch` builds: ABC on our graph gets the same
+  depths, and more cuts do not help.
+* after `dch`, `router` (53 + 27 trivial outputs = 80 as ABC counts it,
+  against 75 for ABC on our graph without choices). Without the choices
+  we map it in 48 LUTs; here the choices mislead area recovery.
 
 ## 2. HANDOFF.md §3: API lines (new section `### eda-map`)
 
@@ -147,7 +165,7 @@ pub struct CutEngine;  // new(aig, CutParams) -> Result, run(&mut impl CutRankin
 pub struct CutStats { classes, merged, evaluated, stored, peak_slots }
 // lut
 pub enum LutError { InvalidParams(String), Unsupported(String), Cancelled }
-pub struct LutParams { lut_size /*6*/, cuts /*8*/, area_only, preprocess /*true*/, flow_passes /*1*/, exact_passes /*2*/, portfolio /*true*/,
+pub struct LutParams { lut_size /*6*/, cuts /*8*/, area_only, preprocess /*true*/, flow_passes /*1*/, exact_passes /*2*/, edge /*false*/, portfolio /*true*/,
     relax_percent, delay_target: Option<u32>, minimize_support /*true*/, time_budget: Option<Duration>, cancel: CancellationToken }  // new(k)
 pub fn lut::map(aig, &LutParams) -> Result<LutMapping, MapError>;  pub struct LutMapping { pub network: LutNetwork, pub stats: LutStats }
 pub struct LutStats { passes: Vec<PassStats{name, branch, luts, depth, time, cuts}>, branch, stopped, target, output_luts, time }
