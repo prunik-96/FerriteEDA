@@ -17,19 +17,31 @@
 //! and covers: see the sources of the crate's `sop` module (Minato–Morreale
 //! ISOP, Brayton GFACTOR).
 //!
+//! The factored gate lists of both polarities are memoised per (cut size,
+//! truth table) for the whole pass: regular structures (arithmetic above
+//! all) repeat cone functions, and factoring dominates the pass. Results
+//! are identical with and without the memo.
+//!
 //! Complexity: per node `O(K · cone)` for the cut, `O(cone · 2^K / 64)`
-//! for the truth table, the SOP and factoring of a `K`-input function,
-//! and `O(form)` hash lookups.
+//! for the truth table, the SOP and factoring of a `K`-input function
+//! (once per distinct function), and `O(form)` hash lookups.
 
 use crate::dag::{Required, Scratch, build, evaluate};
 use crate::sop::{forms, var, words};
 use crate::{Pass, PassCtx, PassId, PassOptions, SynthError};
+use eda_core::hash::FxHashMap;
 use eda_ir::{Aig, AigLit, AigNode, IrError};
 
 /// Default cut size (`nNodeSizeMax` in ABC).
 pub const DEFAULT_LEAVES: usize = 10;
 /// Largest accepted cut size.
 pub const MAX_LEAVES: usize = 12;
+/// Entries of the factoring memo before it is cleared (bounds memory to
+/// a few tens of MB at 12 leaves).
+const MEMO_LIMIT: usize = 1 << 16;
+
+/// A factored form as gates and output literal ([`crate::sop`]).
+type GateList = (Vec<[u32; 2]>, u32);
 
 /// The refactoring pass: `rf` (`-z` or `rfz`: zero-gain replacements,
 /// `-l`: allow the depth to grow, `-K n`: cut size, at most 12).
@@ -64,6 +76,8 @@ pub struct RefactorStats {
     pub replaced: usize,
     /// Sum of the estimated gains of the replacements.
     pub gain: usize,
+    /// Distinct functions factored (the others came from the memo).
+    pub factored: usize,
 }
 
 /// Epoch-stamped node marks and slots, reused across nodes.
@@ -219,6 +233,9 @@ pub fn refactor(
     let mut scratch = Scratch::new();
     let mut win = Window::default();
     let mut stats = RefactorStats::default();
+    // Factored gate lists of both polarities per (cut size, function):
+    // regular structures repeat functions, and factoring dominates.
+    let mut memo: FxHashMap<(usize, Vec<u64>), [GateList; 2]> = FxHashMap::default();
     for i in 0..n0 {
         let n = AigNode::from_raw(i as u32);
         if !aig.is_and(n) || !aig.is_live(n) {
@@ -254,8 +271,18 @@ pub fn refactor(
         };
         // Both polarities, evaluated in place: (added, level, gates, out).
         let mut best: Option<(usize, u32, Vec<[u32; 2]>, u32)> = None;
-        for (form, compl) in forms(&f, leaves.len()) {
-            let (gates, out) = form.to_gates(leaves.len(), compl);
+        let key = (leaves.len(), f);
+        if !memo.contains_key(&key) {
+            stats.factored += 1;
+            if memo.len() >= MEMO_LIMIT {
+                memo.clear();
+            }
+            let gates =
+                forms(&key.1, leaves.len()).map(|(form, compl)| form.to_gates(leaves.len(), compl));
+            memo.insert(key.clone(), gates);
+        }
+        let candidates = &memo[&key];
+        for (gates, out) in candidates.iter().cloned() {
             let limit = best.as_ref().map_or(saved - need, |b| b.0);
             let Some((added, level)) = evaluate(aig, &mut scratch, &gates, out, &inputs, n, limit)
             else {

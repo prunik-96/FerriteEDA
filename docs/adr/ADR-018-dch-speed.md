@@ -70,6 +70,14 @@ graph (177,536 ANDs) and the mapping larger. Finally A2's snapshots were
   1,000 conflicts per query, synthesis on, light synthesis off, no
   redundant-support filter.
 
+* **Factoring memo in `rf`.** Factoring was ~75 % of `rf` and so of
+  `dch`'s snapshots; `refactor` now memoises the factored gate lists of
+  both polarities per (cut size, truth table) for the pass (at most 65,536
+  entries, then cleared). Results are identical; `rf` 1.10 → 0.49 s,
+  `resyn2` 3.37 → 1.88 s on EPFL. ABC `drf`'s cheaper cut (MFFC support)
+  was measured and rejected: better `rf` alone, worse `resyn2` (+700
+  ANDs).
+
 **Migration.** No signature of a frozen crate changed. Semantics:
 (1) `remove_dangling` and `replace` now also delete a dangling class whose
 representative dies after a lower-index member was promoted (before, that
@@ -81,13 +89,12 @@ classes are cyclic (at the class of …)". In `eda-synth` (not frozen),
 output changed as described: mappers keep relying on the invariant
 `Aig::check` verifies (acyclic class graph), which is unchanged.
 
-**Consequences.** `dch` on the 15 designs: 25.8 s → 6.8–6.9 s, ABC 6.9 s
-(7.3 s with reading) on the same machine; `multiplier` 14.3 s → 2.3 s, ABC
-1.1–1.26 s (1.9–2.1×). Of the remaining time 70 % is the snapshot passes
-(our `rf` alone is ~15× slower than ABC's `drf` on `multiplier`) and 28 %
-SAT time on hard queries in `eda-sat` (sin: 16 queries at the conflict
-limit take most of its 1.0 s). `dch -C 100` gives 5.98 s / 1.94 s for +22
-LUTs (+0.1 %) after mapping. LUT-6 mapping of the result by A3.2's mapper:
+**Consequences.** `dch` on the 15 designs: 25.8 s → 4.8 s, ABC 6.9 s
+(7.3 s with reading) on the same machine; `multiplier` 14.3 s → 1.27 s,
+ABC 1.1–1.26 s. Of the remaining time 56 % is the snapshot passes and
+41 % the sweep, mostly SAT time on hard queries in `eda-sat` (sin: 16
+queries at the conflict limit take most of its 1.0 s). `dch -C 100` saves ~0.9 s more for +22 LUTs
+(+0.1 %) after mapping. LUT-6 mapping of the result by A3.2's mapper:
 17,415 LUTs / Σdepth 304 against ABC `dch; if -K 6` 18,809 / 304; area
 mode 15,974 / 544 against 18,477 / 676; every mapping CEC-proven. Results
 are bit-identical across runs. Remaining depth gaps (i2c 4 vs 3, max 36 vs

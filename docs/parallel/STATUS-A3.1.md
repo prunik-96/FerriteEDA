@@ -2,6 +2,9 @@
 
 * Branch: `claude/a3-1-dch-speed` (from `888c35e`)
 * Plan: `docs/parallel/A3-PLAN.md` §5 A3.1
+* **Final (after the `rf` memo, see "rf"):** `dch` 4.79 s on the 15
+  designs (ABC 6.9 s), `multiplier` 1.27 s (ABC 1.1–1.26 s); output
+  unchanged.
 * Milestones: **A3.1a done** (profile below); **A3.1b done** (15 designs
   6.77 s against ABC 6.9 s; multiplier 2.34 s against ABC 1.1–1.26 s,
   1.9–2.1×, see "A3.1b"); **A3.1c done** (choices vs ABC `dch -v`,
@@ -84,7 +87,7 @@ square 3070→4012, voter 3282→2935.
 | multiplier | 1.1–1.26 s | 2.34 s | 1.94 s |
 | classes / members | — | 16,133 / 16,655 | 16,162 / 16,689 |
 
-After A3.1c's import order (final): 6.88 s, multiplier 2.32 s, 16,040 classes / 16,562 members, 123,198 ANDs.
+After A3.1c's import order: 6.88 s, multiplier 2.32 s (4.79 s / 1.27 s after the `rf` memo below), 16,040 classes / 16,562 members, 123,198 ANDs.
 
 Phases (ours, `-C 1000`, sum, before the order change): snap1 1581 ms, snap2 3170 ms, sweep 1904
 ms, choices 88 ms, compact 12 ms. Snapshots are 70 % of the time and run
@@ -167,10 +170,34 @@ extra snapshot fixes max (33) at +1 s.
    `eda_verify::fraig` 3.5 s in total (ABC's `Dch_ComputeChoices` ~0.4 s on
    multiplier) — it re-simulates the whole graph for every counterexample.
 
+## rf (owned since A3.1c, by the coordinator's assignment)
+
+`refactor` memoises the factored gate lists of both polarities per (cut
+size, truth table) for the whole pass (bounded at 65,536 entries):
+factoring was ~75 % of `rf`, and regular designs repeat cone functions.
+Results are identical (same AND counts, all CEC ok):
+
+| script | ANDs (unchanged) | before | after | ABC (README) |
+|---|---:|---:|---:|---:|
+| `rf` | 84,829 | 1.10 s | **0.49 s** | 0.71 s |
+| `rfz` | 84,886 | — | 0.50 s | — |
+| `resyn2` | 77,652 | 3.37 s | **1.88 s** | 3.60 s |
+| `resyn2rs` | 74,832 | 6.94 s | **5.15 s** | 6.03 s |
+| `compress2rs` | 74,838 | 6.82 s | **5.26 s** | 6.14 s |
+
+`rf` on multiplier: 0.39 s → 0.12 s (ABC `drf` 0.025 s, ABC `refactor`
+0.345 s). `dch`: 6.88 s → 4.79 s (snap1 962 ms, snap2 1731 ms, sweep
+1983 ms), multiplier 2.32 s → 1.27 s.
+
+Tried and rejected: ABC `drf`'s cut (MFFC support ≤ 10 levels, then a
+reconvergent cut): `rf` alone 80,604 ANDs in 0.19 s, but `resyn2` 78,352
+(+700) and `compress2rs` 74,890 (+52), so the README totals would get
+worse.
+
 ## Requests
 
-* To the coordinator (owner of `eda-synth/src/refactor.rs`): `rf` is ~15×
-  slower than ABC `drf` on multiplier; it dominates `dch`'s snapshots.
+* (Resolved) `rf` speed: memo above; the coordinator handed
+  `refactor.rs` to A3.1.
 
 ## Log
 
@@ -182,3 +209,5 @@ extra snapshot fixes max (33) at +1 s.
   class fix in `remove_dangling`.
 * A3.1c: merged A3.2 (`claude/a3-2-lut-map`); ABC import order; LUT
   comparison and variants; ADR-018; `HANDOFF-A3.1.md`.
+* Merged the coordinator branch (A3.2 + A3.3); `epfl_lut` unchanged
+  (17,415 / 304, area 15,974 / 544). `rf` factoring memo: `dch` 4.79 s.

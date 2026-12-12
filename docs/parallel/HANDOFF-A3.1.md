@@ -5,18 +5,28 @@ numbers and log: `docs/parallel/STATUS-A3.1.md`.
 
 ## README.md (section eda-synth, replace the `dch` sentence after the pass table)
 
-> `dch` (structural choices for mapping, ADR-018) takes 6.9 s on the 15
+> `dch` (structural choices for mapping, ADR-018) takes 4.8 s on the 15
 > designs against 6.9 s for ABC `dch` (7.3 s with reading); `multiplier`
-> 2.3 s against 1.1–1.3 s. It forms 16,040 classes with 16,562 members
+> 1.27 s against 1.1–1.3 s. It forms 16,040 classes with 16,562 members
 > (ABC: 15,607 / 17,758) in 123,198 ANDs (ABC: 123,530); every result is
-> CEC-proven and bit-identical across runs. 70 % of its time is the
-> snapshot passes (`rw; rf; b; rwz`, then `resyn2`, as ABC).
+> CEC-proven and bit-identical across runs. Its snapshots are ABC's
+> (`rw; rf; b; rwz`, then `resyn2`).
+
+Pass table, new times (AND counts unchanged; `rf` memoises factored
+forms, ADR-018):
+
+| Pass | ours | time | ABC | time |
+|---|---:|---:|---:|---:|
+| `rf` | **84 829** | 0.49 s | 85 808 | 0.71 s |
+| `resyn2` | **77 652** | 1.88 s | 78 110 | 3.60 s |
+| `resyn2rs` | **74 832** | 5.15 s | 74 845 | 6.03 s |
+| `compress2rs` | 74 838 | 5.26 s | **74 828** | 6.14 s |
 
 Table row for the A3 mapping section, if wanted:
 
 | Flow | ours | ABC |
 |---|---:|---:|
-| `dch` time (15 designs) | 6.9 s | 6.9 s |
+| `dch` time (15 designs) | **4.8 s** | 6.9 s |
 | `dch; if -K 6` LUTs / Σdepth | **17,415** / 304 | 18,809 / 304 |
 | `dch; if -K 6 -a` LUTs / Σdepth | **15,974** / **544** | 18,477 / 676 |
 
