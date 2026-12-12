@@ -79,6 +79,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eda-liberty"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "eda-ir",
+ "thiserror",
+]
+
+[[package]]
 name = "eda-map"
 version = "0.1.0"
 dependencies = [
@@ -131,6 +140,7 @@ version = "0.0.0"
 dependencies = [
  "eda-core",
  "eda-ir",
+ "eda-liberty",
  "eda-map",
  "eda-sat",
  "libfuzzer-sys",
