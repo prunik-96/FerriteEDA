@@ -1,8 +1,39 @@
 # STATUS-B — track B (front end & libraries)
 
-* **Branch:** `claude/b1-liberty` (from `claude/affectionate-allen-jp861e` @ `43ee7d2`).
+* **Branches:** B1 `claude/b1-liberty` (from `claude/affectionate-allen-jp861e` @ `43ee7d2`);
+  B2 `claude/b2-verilog` (from `claude/affectionate-allen-jp861e` @ `3c65678`).
 * **Milestones:** B0 done (this file). **B1 ready** (`eda-liberty`).
-  Next: B2 (`eda-frontend` core) after the coordinator's go.
+  **B2 in progress** (`eda-frontend` core: preprocessor, lexer, parser, AST).
+
+## B2 — `eda-frontend` core: plan
+
+Crate `crates/eda-frontend` (deps: eda-core, eda-query, thiserror; dev:
+proptest, criterion; no new third-party dependency). Decisions go to
+ADR-031. Steps:
+
+1. **Lexer** (IEEE 1364-2005 §3, IEEE 1800-2017 §5): all Verilog-2005
+   tokens, sized/based numbers with x/z/?/`_`, reals, strings, escaped
+   and system identifiers, `(* *)`, comments, directives; SV keywords of
+   the subset below. Byte-table driven, never panics.
+2. **Preprocessor** (1364-2005 §19, 1800-2017 §22) on the token stream:
+   `` `define`` with (default) arguments, `` `` `` pasting, `` `undef``,
+   `` `ifdef/`ifndef/`elsif/`else/`endif``, `` `include`` (include dirs,
+   depth limit), `` `timescale``/`` `default_nettype``/`` `resetall``/
+   `` `celldefine``/`` `line``…; every token keeps its physical span
+   (macro body or file) and its call-site span, plus an expansion record.
+3. **Parser → AST**: flat arenas with `u32` ids (`ExprId`, `StmtId`,
+   `ItemId`, …), explicit-stack expression parser (precedence climbing,
+   1364-2005 Table 5-4) and explicit-stack statement / generate-item
+   parsers, so no input nesting can overflow the stack. Error recovery at
+   statement and module-item level.
+4. **Query**: `ParseFile` as an `eda_query` query over `SourceText`
+   inputs (includes resolved through inputs), with a `Workspace` driver.
+5. **Tests**: per-construct unit tests, error/recovery tests with spans,
+   preprocessor tests, expression print/re-parse proptest, 100k-deep
+   nesting, checked-in corpus (own designs + picorv32 excerpt, ISC),
+   fuzz target `verilog`, criterion bench on picorv32.
+6. **Done when**: picorv32 and yosys `tests/simple` parse without errors
+   (exceptions listed with reasons).
 
 ## B1 — `eda-liberty`: B1 ready
 
