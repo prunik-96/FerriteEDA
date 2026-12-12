@@ -524,6 +524,62 @@ pub struct LibraryUnits; pub struct LeakageState { when, power: Mw }; pub struct
 pub enum LibertyError { Syntax, UnexpectedEof, Unit, UnknownPin, Expression, Number, Semantic, Unsupported, TooLarge }  // span(), code(), to_diagnostic(file)
 ```
 
+## eda-frontend — B2 implemented (track B): parsing
+
+The elaboration contract of `docs/parallel-plan.md` §2 (`read_verilog`,
+`Design`, `FrontendOptions`) is delivered in B3 on top of this API
+(ADR-031).
+
+* `parse_text(sources, name, text, opts) -> (SourceUnit, Diagnostics)`,
+  `parse_file(sources, path, opts) -> (Option<SourceUnit>, Diagnostics)`
+  (`None` only if the file cannot be read): never panic; diagnostics in
+  discovery order; includes searched in the including file's directory,
+  then `include_dirs`, and registered in `sources`.
+* `SourceUnit`: every module of the file, also after errors (recovery);
+  AST spans are call sites; `Module::directives` is the directive state at
+  `module`; ANSI ports have inherited direction/type filled in.
+* Languages: Verilog-2005; SystemVerilog subset listed in ADR-031
+  (`.sv`/`.svh` or `PreprocessOptions::language`). Unsupported SV
+  constructs are errors `V0302`; `specify` and UDPs are skipped with
+  warning `V0301`.
+* `Workspace`: `set_file` returns a new `FileId` when the text changes;
+  `parse(file)` re-executes only if the text, the options or an include
+  (resolution or text) changed (`stats().executions` counts runs).
+* `print::expr_to_string`: fully parenthesised Verilog that parses back
+  to the same tree.
+
+```rust
+pub struct PreprocessOptions { pub defines: Vec<(String, String)>, pub include_dirs: Vec<PathBuf>, pub language: Option<Language> }
+pub fn parse_text(sources: &mut SourceMap, name: &str, text: &str, opts: &PreprocessOptions) -> (SourceUnit, Diagnostics);
+pub fn parse_file(sources: &mut SourceMap, path: &Path, opts: &PreprocessOptions) -> (Option<SourceUnit>, Diagnostics); // None: unreadable
+pub fn parse_source(file: FileId, name: &str, text: &str, opts, resolver: &mut dyn IncludeResolver) -> ParsedFile;
+pub trait IncludeResolver { fn resolve(&mut self, name: &str, from: FileId) -> Option<(FileId, Arc<str>)>; }  // NoIncludes, FsIncludeResolver
+pub struct ParsedFile { pub unit: SourceUnit, pub diagnostics: Vec<Diagnostic>, pub expansions: Vec<Expansion>, pub includes: Vec<FileId>, pub missing_includes }
+pub struct Expansion { pub name: Symbol, pub call_site: Span, pub definition: Span, pub parent: u32 }
+pub struct DirectiveState { pub default_nettype: DefaultNettype, pub timescale: Option<Symbol>, pub celldefine: bool, pub unconnected_drive: Option<bool> }
+pub enum Language { Verilog2005, SystemVerilog }   // from_file_name: .sv/.svh = SV
+pub struct Token { pub kind: TokenKind, pub text: Symbol, pub span: Span /* physical */, pub site: Span /* call site */, pub expansion: u32, pub flags: u8 }
+pub enum FrontendError { Io { path, source }, Query(QueryError) }   // to_diagnostic()
+// incremental (eda_query): inputs SourceText(FileId→SourceInput{name,text}), Options(()→Arc<PreprocessOptions>), IncludeLookup((String, FileId)→Option<FileId>); query ParseFile(FileId→Arc<ParsedFile>)
+pub struct Workspace;  // new(opts), set_options, set_file(path, text) -> FileId (new id on change), load(path), file_id(path), parse(file) -> Result<Arc<ParsedFile>, FrontendError>, sources(), stats()
+pub mod ast {  // flat arenas, typed u32 ids, List<T> ranges (Ast::list / push_list), names: Names (Interner with content Eq)
+  SourceUnit { ast: Ast, items: List<ItemId>, file, language }  // modules(), module(name)
+  Ast { exprs, stmts, items, modules, types, dims, decls, ports, conns, insts, case_items, gen_arms, attrs, events, timings, enum_members, net_assigns, delays }
+  ExprKind { Ident, Number(Number{size,signed,base,based,digits}), UnbasedUnsized, Real, Str, Unary, Binary, Cond, Concat, Replicate, Index, Slice{kind: Range|PlusUp|MinusDown},
+             Member, Call, SysCall, Cast{target: Expr|Type|Signed|Unsigned}, MinTypMax, Empty }
+  StmtKind { Null, Block{par,label,stmts}, Decl, Assign{op,nonblocking,lhs,rhs,timing}, IncDec, If{qualifier}, Case{kind: Case|Casez|Casex, items}, For, While, DoWhile, Repeat,
+             Forever, Timed{timing,body}, Wait, Trigger, Expr, Disable, Return, Break, Continue, ProcAssign, Assert }
+  ItemKind { Module, Primitive, Decl(Decl{kind: Net|Var|Param|Localparam|Specparam|Genvar, ty, names, delay}), PortDecl, Typedef, ContAssign, Always{kind: Always|Comb|Ff|Latch},
+             Initial, Final, Function(Subroutine), Task(Subroutine), Instance{module,params,instances}, Gate, Defparam, Generate, GenBlock, GenIf, GenCase, GenFor, Specify, Assertion }
+  Module { kind, name, params: List<ItemId>, ports: List<PortId>, ansi, items, directives: DirectiveState, attrs, end_label, span }
+  Port { dir, net, var, ty, name, dims, default, expr, attrs, span }  // ANSI: direction/type inherited; non-ANSI: name and/or expr
+  DataType { kind: TypeKind{Implicit, Reg, Logic, Bit, Integer, Int, Shortint, Longint, Byte, Time, Real, Shortreal, Realtime, String, Event, Void, Named, Enum{base, members}}, signing, packed }
+}
+pub mod print { pub fn expr_to_string(ast: &Ast, e: ExprId) -> String; }   // fully parenthesised; parse ∘ print is the identity on trees
+pub mod diag::code { LEX V0001, PP_* V0101–V0108, SYNTAX V0201, LABEL V0202, LITERAL V0203, SKIPPED V0301, UNSUPPORTED V0302, LIMIT V0303, IO V0401 }
+pub const MAX_ERRORS = 200, MAX_EXPANSION_DEPTH = 256, MAX_INCLUDE_DEPTH = 32, MAX_EXPANSIONS = 2^20, MAX_TOKENS = 2^22;
+```
+
 ## eda-ml — planned (chat 5, stage 12)
 
 Graph features, model inference (`candle` default, `ort` feature) and

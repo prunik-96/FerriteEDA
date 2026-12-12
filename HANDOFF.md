@@ -22,9 +22,9 @@ Cargo.toml  Cargo.lock  rust-toolchain.toml  rustfmt.toml  clippy.toml  deny.tom
 LICENSE-APACHE  LICENSE-MIT  README.md  HANDOFF.md
 .github/workflows/ci.yml        ci/bench-compare.sh
 supply-chain/{config.toml,audits.toml,imports.lock}      # cargo-vet
-docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-021,ADR-030}
+docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-021,ADR-030,ADR-031}
 docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.1,HANDOFF-A3.1,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3,STATUS-A3.4,HANDOFF-A3.4,STATUS-B,HANDOFF-B}.md
-fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse,genlib,liberty}.rs}
+fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse,genlib,liberty,verilog}.rs}
 crates/eda-core/src/{lib,arena,bitset,diag,hash,index,intern,par,rng,telemetry,units}.rs
 crates/eda-query/src/lib.rs   tests/incremental_props.rs
 crates/eda-ir/src/{lib,lit,aig,builder,analysis,cuts,npn,tt,sim,power,netlist,error}.rs  src/aig/choice.rs
@@ -46,6 +46,10 @@ crates/eda-map/benches/{lut,cell_map}.rs  examples/{epfl_lut,epfl_cell}.rs   fuz
 crates/eda-liberty/src/{lib,error,syntax,expr,lut,model,semantic}.rs
 crates/eda-liberty/tests/{sky130,errors,props,semantic}.rs  tests/data/{sky130_fd_sc_hd_excerpt.lib,LICENSE,NOTICE}
 crates/eda-liberty/benches/liberty.rs   fuzz/fuzz_targets/liberty.rs
+crates/eda-frontend/src/{lib,token,lexer,preproc,diag,ast,print,query}.rs  src/parser/{mod,expr,stmt,decl,item}.rs
+crates/eda-frontend/tests/{constructs,preproc,errors,props,corpus,query}.rs
+crates/eda-frontend/tests/data/{counter.v,gen.v,alu.sv,legacy.v,inc/defs.vh,picorv32_excerpt.v,LICENSE.picorv32}
+crates/eda-frontend/benches/frontend.rs  examples/parse_corpus.rs   fuzz/fuzz_targets/verilog.rs
 ```
 
 ## 3. Public API (signatures only; frozen)
@@ -248,6 +252,19 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
   `related_pin : "A B"` gives one arc per pin. Every error carries a span.
   Liberty expression precedence is `!`/`'` > `^` > AND > OR (unlike
   genlib).
+* **Verilog front end.** Never panics; nothing recurses over input
+  nesting (preprocessor source stack, explicit-stack automata for
+  expressions, statements and items, iterative printer, `Box`-free AST),
+  so 100 k-deep nesting parses on a 2 MiB stack. Every token keeps its
+  physical `span` and its call-site `site`; AST spans are sites (always in
+  the compiled file or an include). Diagnostics have a code and a primary
+  span; macro tokens add labels at the body and the `define`. Recovery at
+  statement and item level; ≤ 200 errors per file. Operator precedence is
+  1364-2005 Table 5-4 (binary left-associative, `?:` right). ANSI ports
+  carry inherited direction/type; `var` follows 1800-2017 §23.2.2.3. SV
+  keywords only in `.sv`/`.svh` (or `language`). Per-file compilation
+  units (macros do not leak between files). `Workspace::parse` of an
+  unchanged file is a memo hit; a changed file gets a new `FileId`.
 * **Errors.** Libraries: `thiserror` enums, no panics on input data;
   binaries/examples: `anyhow`. `#![forbid(unsafe_code)]` everywhere.
 
@@ -277,6 +294,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 020 | `eda-map` cell mapping: genlib library model (load-independent pin delays), `&nf`-style Boolean matching of all pin permutations and phases with phase-aware dominance, supergates, ABC `&nf` flow (D/A per phase, area flow, exact area) on the shared cut engine, mapped BLIF for ABC cross-checks |
 | 021 | `eda-map` Liberty libraries: ABC `read_lib` derivation (unit delay by default, `-G` NLDM-derived delays per function class), worst-case arc merging, NLDM static timing with ABC `stime` conventions; multi-output cells skipped |
 | 030 | `eda-liberty`: hand-written iterative lexer/parser (flat SoA tree, spans), semantic model normalised to ps/fF/mW at parse time, Liberty precedence, cell variables for state expressions, transposed NLDM tables, explicit `Unsupported` for buses/banks/3-D tables |
+| 031 | `eda-frontend` core: token-level preprocessor with physical/call-site spans and expansion records, recursion check through the expansion chain and size limits; explicit-stack automata for expressions (1364-2005 precedence), statements and generate items; flat `u32`-id AST; recovery at statement/item level; `ParseFile` query with include lookups as inputs |
 
 ## 6. Dependencies (`[workspace.dependencies]`, locked versions)
 
@@ -298,7 +316,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **324 tests pass** (unit, integration,
+* `cargo test --workspace`: **372 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -355,7 +373,12 @@ Order and mandatory interfaces:
    windows, `eda_verify::cec` for window/regression checks. Also add LRAT
    antecedent logging to `eda-sat` and implement `InterpolatingBackend`
    (ADR-012) if budget allows.
-2. **`eda-frontend`** (stage 4) — Verilog-2005 synthesizable subset +
+2. **`eda-frontend`** (stage 4) — **B2 done** (track B: preprocessor,
+   lexer, explicit-stack parser, AST, incremental parse; ADR-031; API in
+   `docs/api-contracts.md`; picorv32 and yosys `tests/simple` 106/106
+   parse, picorv32.v in 2.24 ms). Next: B3, elaboration to `eda_ir`
+   (`read_verilog`, `Design`) with golden equivalence vs Yosys.
+   Original brief: Verilog-2005 synthesizable subset +
    common SV constructs → `eda_ir::netlist::Netlist` → `Aig`
    (`Netlist::to_aig`); diagnostics via `eda_core::diag`; incremental
    elaboration through `eda_query::Engine`. Golden equivalence vs Yosys

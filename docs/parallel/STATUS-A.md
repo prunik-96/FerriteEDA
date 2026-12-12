@@ -26,8 +26,11 @@
   (`claude/a3-4-sky130` 61f22dd, ADR-021).
 * Requests to B (from A3.4): model `wire_load` groups in `eda-liberty`
   (eda-map has a workaround: `StaOptions::wire_load`).
-* In progress (two agent sessions): track B milestone **B2** (Verilog
-  preprocessor, lexer, parser; `claude/b2-verilog`, ADR-031) and **A3.5**
+* Track B milestone **B2** merged (`claude/b2-verilog` 6b5bcd5, ADR-031):
+  Verilog preprocessor, lexer, parser, AST; picorv32 and yosys
+  `tests/simple` 106/106 parse (re-checked by the coordinator). B3
+  (elaboration) not started.
+* In progress (one agent session): **A3.5**
   (default-mode cell-mapping area against ABC `&nf`, mostly `multiplier`;
   `claude/a3-5-cell-area`, ADR-022).
 

@@ -147,3 +147,15 @@ Every row names the module that implements it.
 | Truth tables / evaluation of `BoolExpr` by iterative post-order over word vectors | `O(size · 2^max(0,k−6))` | `O(depth · 2^max(0,k−6))` | — | `expr` |
 | Unit normalisation, template resolution, table transposition, pin reordering, sense from unateness | `O(n + cells · pins²)` | `O(n)` | Liberty Reference Manual, "library group", "lu_table_template" | `semantic` |
 | NLDM lookup: bilinear interpolation, linear extrapolation from the boundary segment, exact on grid points | `O(log |index_1| + log |index_2|)` | `O(1)` | Liberty User Guide, "Nonlinear Delay Model" | `lut` |
+
+## eda-frontend
+
+`n` = bytes of the source, `t` = preprocessed tokens, `d` = macro expansion depth.
+
+| Algorithm | Time | Memory | Source | Module |
+|---|---|---|---|---|
+| Byte-level lexer (longest-match punctuation, based/real literals, escaped and system identifiers, attributes, directives) | `O(n)` | `O(n)` | IEEE 1364-2005 §3, IEEE 1800-2017 §5 | `lexer` |
+| Token-level preprocessor over a source stack: `define` with arguments/defaults, substitution + rescan, pasting, stringification, conditional stack, includes; recursion check along the expansion chain | `O(t · d)` | `O(t)` | IEEE 1364-2005 §19, IEEE 1800-2017 §22 | `preproc` |
+| Expressions: operator-precedence parsing with explicit operator and bracket frames | `O(tokens)` | `O(nesting)` heap | IEEE 1364-2005 §5, Table 5-4; Dijkstra 1961 | `parser/expr` |
+| Statements and module/generate items: push-down automata (head / reduce over frame stacks) with statement- and item-level error recovery | `O(tokens)` | `O(nesting)` heap | IEEE 1364-2005 A.1–A.6, IEEE 1800-2017 A.1–A.6 | `parser/stmt`, `parser/item` |
+| Incremental per-file parse: red-green memo with include lookups as inputs | hit `O(1)` | `O(files)` | ADR-009 | `query` |
