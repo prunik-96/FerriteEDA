@@ -84,8 +84,18 @@ version = "0.1.0"
 dependencies = [
  "eda-core",
  "eda-ir",
+ "eda-query",
  "eda-verify",
  "thiserror",
+]
+
+[[package]]
+name = "eda-query"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "thiserror",
+ "tracing",
 ]
 
 [[package]]
