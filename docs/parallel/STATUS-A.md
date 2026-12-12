@@ -17,6 +17,11 @@
   logs: `docs/parallel/STATUS-A3.<n>.md`.
 * Requests to B: deliver `eda-liberty` exactly per `docs/parallel-plan.md`
   §2 at milestone B1, then mark "B1 ready" in `docs/parallel/STATUS-B.md`.
+  B1 is under way in one agent session on `claude/b1-liberty` (§2 is the
+  minimum API; additions in ADR-030). Test data: the sky130 hd tt Liberty
+  file from OpenROAD-flow-scripts `122fe36e`
+  (`flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib`,
+  428 cells; ABC `read_lib` keeps 334 combinational cells, 0.13 s).
 
 ## A1 — `eda-egraph` (done)
 
