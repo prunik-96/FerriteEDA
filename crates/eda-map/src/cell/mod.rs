@@ -30,8 +30,8 @@ pub use expr::{Expr, ExprOp, ParsedExpr, parse_expr};
 pub use gate::{Gate, GateInput, GateNode};
 pub use genlib::{GenlibError, read_genlib, write_genlib};
 pub use liberty::{
-    CONST0_NAME, CONST1_NAME, CellSource, DeriveOptions, LibertyCells, SkipCounts,
-    expr_from_liberty, from_liberty,
+    CONST0_NAME, CONST1_NAME, CellSource, DeriveOptions, LibertyCells, PinTiming, SkipCounts,
+    delay_arcs, expr_from_liberty, from_liberty, pin_caps,
 };
 pub use library::{Cell, CellDefError, CellId, Library, MAX_CELL_INPUTS, Pin, PinPhase};
 pub use mapper::{CellError, CellMapOptions, CellMapStats, CellMapping, RoundStats, map_cells};

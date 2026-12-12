@@ -11,10 +11,12 @@
 //! ```
 //!
 //! With `--liberty`, the library is derived from a Liberty file
-//! (`eda_map::cell::from_liberty`; `--slew PS`, `--gain PERCENT`,
-//! `--all-cells` set its options), areas are Liberty areas and delays NLDM
+//! (`eda_map::cell::from_liberty`: ABC's unit-delay library, or with
+//! `--gain PERCENT` NLDM-derived delays as ABC `read_lib -G`; `--slew PS`,
+//! `--all-cells` set the other options), areas are Liberty areas and delays NLDM
 //! delays (`nldm_timing`; `--pi-slew PS`, `--po-load FF`, `--wire-load`
-//! for the library's `default_wire_load`), and ABC reads the same file
+//! for the library's `default_wire_load`, `--exact-arcs` for unmerged
+//! arcs), and ABC reads the same file
 //! (`read_lib`) and reports `topo; stime` for its flows and for our BLIF.
 //!
 //! `DIR` defaults to `eda-verify/tests/data/epfl`, the library to
@@ -52,7 +54,21 @@ fn abc(bin: &Path, script: &str, nldm: bool) -> Option<(Abc, String)> {
     let t = Instant::now();
     let out = Command::new(bin).arg("-c").arg(script).output().ok()?;
     let secs = t.elapsed().as_secs_f64();
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let raw = String::from_utf8_lossy(&out.stdout);
+    // Drop ANSI colour sequences (`stime` prints them).
+    let mut text = String::with_capacity(raw.len());
+    let mut it = raw.chars();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' {
+            for d in it.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            text.push(c);
+        }
+    }
     let (ka, kd) = if nldm {
         ("Area =", "Delay =")
     } else {
@@ -155,6 +171,7 @@ fn main() {
                 sta.output_load = args.next().expect("--po-load FF").parse().expect("number")
             }
             "--wire-load" => use_wire_load = true,
+            "--exact-arcs" => sta.merge_arcs = false,
             "--abc" => abc_bin = Some(args.next().expect("--abc PATH").into()),
             "--out" => out_dir = Some(args.next().expect("--out DIR").into()),
             "--supergates" => use_super = true,
@@ -290,9 +307,9 @@ fn main() {
         // delay of the BLIF as written (output buffers included), which
         // ABC's `stime` of that BLIF must reproduce.
         let mut blif_eval = (area, delay);
-        if let Some((parsed, lc)) = &liberty {
-            delay = nldm_timing(&m.netlist, lc, parsed, &sta).unwrap().delay;
-            let tb = nldm_timing(&back, lc, parsed, &sta).unwrap();
+        if let Some((_, lc)) = &liberty {
+            delay = nldm_timing(&m.netlist, lc, &sta).unwrap().delay;
+            let tb = nldm_timing(&back, lc, &sta).unwrap();
             blif_eval = (back.area(&lib), tb.delay);
         }
         let mut row = format!(
@@ -308,9 +325,18 @@ fn main() {
             let fp = f.display();
             let nldm = liberty.is_some();
             let (rd, stats) = if nldm {
-                ("read_lib", "topo; stime")
+                // ABC rejects `-G 0`; without `-G` it builds its
+                // unit-delay library, as our gain 0.
+                let mut rd = "read_lib".to_owned();
+                if derive.gain != 0.0 {
+                    let _ = write!(rd, " -G {}", derive.gain);
+                }
+                if let Some(s) = derive.slew {
+                    let _ = write!(rd, " -S {s}");
+                }
+                (rd, "topo; stime")
             } else {
-                ("read_genlib", "print_stats")
+                ("read_genlib".to_owned(), "print_stats")
             };
             let (nf_pre, pre) = if use_dch {
                 ("&dch; ", "dch; ")

@@ -65,6 +65,45 @@ fn replicate(t: u64, k: usize) -> u64 {
     t
 }
 
+/// ABC's merged arc of input `pin`, written out: element-wise maxima of
+/// the tables with the first arc's indices, the first arc's sense.
+fn hand_merge(out: &eda_liberty::Pin, pin: u32) -> eda_liberty::TimingArc {
+    let arcs: Vec<&eda_liberty::TimingArc> = out
+        .timing
+        .iter()
+        .filter(|a| a.related_pin == pin && a.kind.is_delay())
+        .collect();
+    let mut m = arcs[0].clone();
+    for a in &arcs[1..] {
+        for (dst, src) in [
+            (&mut m.cell_rise, &a.cell_rise),
+            (&mut m.cell_fall, &a.cell_fall),
+            (&mut m.rise_transition, &a.rise_transition),
+            (&mut m.fall_transition, &a.fall_transition),
+        ] {
+            let (d, s) = (dst.as_mut().unwrap(), src.as_ref().unwrap());
+            if d.index_1 == s.index_1 && d.index_2 == s.index_2 {
+                for (x, &y) in d.values.iter_mut().zip(&s.values) {
+                    *x = x.max(y);
+                }
+            }
+        }
+    }
+    m
+}
+
+#[test]
+fn default_is_abc_unit_delay_library() {
+    let lib = excerpt();
+    let lc = from_liberty(&lib, &DeriveOptions::default()).unwrap();
+    assert_eq!(lc.gain, 0.0);
+    for c in lc.library.cells() {
+        for p in &c.pins {
+            assert_eq!((p.rise_block, p.fall_block), (1.0, 1.0), "{}", c.name);
+        }
+    }
+}
+
 #[test]
 fn adapter_cells_functions_and_skips() {
     let lib = excerpt();
@@ -166,15 +205,14 @@ fn derived_delays_match_hand_lookups() {
                     0.5 * (r + f)
                 })
                 .collect();
-            let load = gain / 100.0 * caps.iter().sum::<f64>() / caps.len() as f64;
             for (k, &p) in src.inputs.iter().enumerate() {
                 let out = &lcell.pins[src.output as usize];
-                let (mut r, mut f) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-                for a in out.timing.iter().filter(|a| a.related_pin == p) {
-                    r = r.max(hand_lookup(a.cell_rise.as_ref().unwrap(), slew, load));
-                    f = f.max(hand_lookup(a.cell_fall.as_ref().unwrap(), slew, load));
-                }
-                let d = 0.5 * (r + f);
+                let m = hand_merge(out, p);
+                let (cr, cf) = (m.cell_rise.as_ref().unwrap(), m.cell_fall.as_ref().unwrap());
+                let at = |l: f64| 0.5 * (hand_lookup(cr, slew, l) + hand_lookup(cf, slew, l));
+                let ix = &cr.index_2;
+                let (l1, l2) = (ix[0], ix[ix.len() - 2]);
+                let d = at(0.0) + gain / 100.0 * (at(l2) - at(l1)) * caps[k] / (l2 - l1);
                 let pin = &c.pins[k];
                 assert!((pin.rise_block - d).abs() < 1e-9, "{} pin {k}", c.name);
                 assert_eq!(pin.rise_block, pin.fall_block);
@@ -187,12 +225,16 @@ fn derived_delays_match_hand_lookups() {
 #[test]
 fn all_cells_keeps_every_cell() {
     let lib = excerpt();
-    let a = from_liberty(&lib, &DeriveOptions::default()).unwrap();
+    let g = DeriveOptions {
+        gain: 250.0,
+        ..DeriveOptions::default()
+    };
+    let a = from_liberty(&lib, &g).unwrap();
     let b = from_liberty(
         &lib,
         &DeriveOptions {
             classes: false,
-            ..DeriveOptions::default()
+            ..g.clone()
         },
     )
     .unwrap();
@@ -283,8 +325,9 @@ fn cell(lc: &LibertyCells, name: &str) -> eda_map::cell::CellId {
 fn sta_matches_hand_computation() {
     let lib = excerpt();
     let lc = from_liberty(&lib, &DeriveOptions::default()).unwrap();
-    // n0 = nand2(pi0, pi1); n1 = nor2(n0, pi2); n2 = xor2(n0, n1);
-    // outputs n1, n2, n2 (n2 drives two outputs).
+    // n0 = nand2(pi0, pi1); n1 = nor2(n0, pi2); n2 = mux2(n1, pi2, n0)
+    // (select n0: two arcs of both senses); n3 = xor2(n0, n2);
+    // outputs n1, n3, n3 (n3 drives two outputs).
     let mut net = CellNetlist::new(3);
     let n0 = net
         .add_cell(cell(&lc, "nand2_1"), &[Signal::Input(0), Signal::Input(1)])
@@ -292,8 +335,11 @@ fn sta_matches_hand_computation() {
     let n1 = net
         .add_cell(cell(&lc, "nor2_1"), &[n0, Signal::Input(2)])
         .unwrap();
-    let n2 = net.add_cell(cell(&lc, "xor2_1"), &[n0, n1]).unwrap();
-    for s in [n1, n2, n2] {
+    let n2 = net
+        .add_cell(cell(&lc, "mux2_1"), &[n1, Signal::Input(2), n0])
+        .unwrap();
+    let n3 = net.add_cell(cell(&lc, "xor2_1"), &[n0, n2]).unwrap();
+    for s in [n1, n3, n3] {
         assert!(net.add_output(s));
     }
     let wl = WireLoad {
@@ -301,15 +347,19 @@ fn sta_matches_hand_computation() {
         slope: 2.0,
         fanout_length: vec![(1, 1.0), (2, 3.0)],
     };
-    for opts in [
-        StaOptions::default(),
-        StaOptions {
-            input_slew: 40.0,
-            output_load: 5.0,
-            wire_load: Some(wl.clone()),
-        },
+    for (merge_arcs, input_slew, output_load, wire_load) in [
+        (true, 0.0, 0.0, None),
+        (false, 0.0, 0.0, None),
+        (true, 40.0, 5.0, Some(wl.clone())),
+        (false, 40.0, 5.0, Some(wl.clone())),
     ] {
-        let t = nldm_timing(&net, &lc, &lib, &opts).unwrap();
+        let opts = StaOptions {
+            input_slew,
+            output_load,
+            wire_load,
+            merge_arcs,
+        };
+        let t = nldm_timing(&net, &lc, &opts).unwrap();
         let src = |i: usize| lc.sources[net.cell(i)].as_ref().unwrap();
         let lcell = |i: usize| &lib.cells[src(i).cell];
         let cap = |i: usize, k: usize| {
@@ -321,25 +371,35 @@ fn sta_matches_hand_computation() {
             ]
         };
         let w = |n: usize| opts.wire_load.as_ref().map_or(0.0, |wl| wl.wire_cap(n));
-        // Loads: n0 feeds nor2.A and xor2.A; n1 feeds xor2.B and one
-        // output; n2 drives two outputs.
-        let l0 = [0, 1].map(|e| cap(1, 0)[e] + cap(2, 0)[e] + w(2));
-        let l1 = [0, 1].map(|e| cap(2, 1)[e] + opts.output_load + w(2));
-        let l2 = [0, 1].map(|_| 2.0 * opts.output_load + w(2));
-        assert_eq!(t.load[0], l0);
-        assert!((t.load[1][0] - l1[0]).abs() < 1e-12 && (t.load[2][1] - l2[1]).abs() < 1e-12);
-        let arcs = |i: usize, k: usize| {
+        // Loads: n0 feeds nor2.A, mux2.S and xor2.A; n1 feeds mux2.A0 and
+        // one output; n2 feeds xor2.B; n3 drives two outputs.
+        let l0 = [0, 1].map(|e| cap(1, 0)[e] + cap(2, 2)[e] + cap(3, 0)[e] + w(3));
+        let l1 = [0, 1].map(|e| cap(2, 0)[e] + opts.output_load + w(2));
+        let l2 = [0, 1].map(|e| cap(3, 1)[e] + w(1));
+        let l3 = [0, 1].map(|_| 2.0 * opts.output_load + w(2));
+        for (i, l) in [l0, l1, l2, l3].iter().enumerate() {
+            for (got, want) in t.load[i].iter().zip(l) {
+                assert!((got - want).abs() < 1e-12, "load {i}");
+            }
+        }
+        let arcs = |i: usize, k: usize| -> Vec<eda_liberty::TimingArc> {
             let out = &lcell(i).pins[src(i).output as usize];
-            out.timing
-                .iter()
-                .filter(|a| a.related_pin == src(i).inputs[k])
-                .collect::<Vec<_>>()
+            let p = src(i).inputs[k];
+            if opts.merge_arcs {
+                vec![hand_merge(out, p)]
+            } else {
+                out.timing
+                    .iter()
+                    .filter(|a| a.related_pin == p)
+                    .cloned()
+                    .collect()
+            }
         };
         let fold = |i: usize, ins: &[([f64; 2], [f64; 2])], load: [f64; 2]| {
             let mut o = [0.0f64; 2];
             let mut s = [0.0f64; 2];
             for (k, &(a, sl)) in ins.iter().enumerate() {
-                for arc in arcs(i, k) {
+                for arc in &arcs(i, k) {
                     let (ao, so) = arc_out(arc, a, sl, load);
                     for e in 0..2 {
                         o[e] = o[e].max(ao[e]);
@@ -352,8 +412,9 @@ fn sta_matches_hand_computation() {
         let pi = ([0.0; 2], [opts.input_slew; 2]);
         let r0 = fold(0, &[pi, pi], l0);
         let r1 = fold(1, &[r0, pi], l1);
-        let r2 = fold(2, &[r0, r1], l2);
-        for (i, r) in [r0, r1, r2].iter().enumerate() {
+        let r2 = fold(2, &[r1, pi, r0], l2);
+        let r3 = fold(3, &[r0, r2], l3);
+        for (i, r) in [r0, r1, r2, r3].iter().enumerate() {
             for e in 0..2 {
                 assert!((t.arrival[i][e] - r.0[e]).abs() < 1e-9, "arrival {i} {e}");
                 assert!((t.slew[i][e] - r.1[e]).abs() < 1e-9, "slew {i} {e}");
@@ -361,10 +422,19 @@ fn sta_matches_hand_computation() {
         }
         // nand2 is negative unate: its rise follows the inputs' fall.
         assert!(arcs(0, 0).iter().all(|a| a.sense == TimingSense::Negative));
-        let want = r2.0[0].max(r2.0[1]).max(r1.0[0].max(r1.0[1]));
+        // The mux select has two arcs of opposite senses.
+        let sel = &lcell(2).pins[src(2).output as usize];
+        let senses: Vec<TimingSense> = sel
+            .timing
+            .iter()
+            .filter(|a| a.related_pin == src(2).inputs[2])
+            .map(|a| a.sense)
+            .collect();
+        assert!(senses.len() == 2 && senses[0] != senses[1]);
+        let want = r3.0[0].max(r3.0[1]).max(r1.0[0].max(r1.0[1]));
         assert!((t.delay - want).abs() < 1e-9);
         assert!(t.critical_output.is_some());
-        let path = t.critical_path(&net, &lc, &lib);
+        let path = t.critical_path(&net, &lc, &opts);
         assert_eq!(path.first(), Some(&0));
         assert!(t.delay > 0.0);
     }
@@ -393,7 +463,7 @@ fn sta_rejects_foreign_netlists() {
     // A constant pseudo cell with a fanin does not fit.
     let c0 = lc.library.const0().unwrap();
     net.add_cell(c0, &[Signal::Input(0)]);
-    assert!(nldm_timing(&net, &lc, &lib, &StaOptions::default()).is_err());
+    assert!(nldm_timing(&net, &lc, &StaOptions::default()).is_err());
 }
 
 /// Full sky130 hd library from `SKY130_HD_LIB`, if set.
@@ -409,7 +479,17 @@ fn sky130() -> Option<eda_liberty::Library> {
 #[test]
 fn sky130_full_library_maps_epfl() {
     let Some(lib) = sky130() else { return };
-    let lc = from_liberty(&lib, &DeriveOptions::default()).unwrap();
+    let unit = from_liberty(&lib, &DeriveOptions::default()).unwrap();
+    // ABC's unit-delay library: every taken cell plus the constants.
+    assert_eq!(unit.library.len(), 325);
+    let lc = from_liberty(
+        &lib,
+        &DeriveOptions {
+            gain: 250.0,
+            ..DeriveOptions::default()
+        },
+    )
+    .unwrap();
     // 324 single-output combinational cells: one has no inputs; 80
     // function classes remain, plus the two pseudo constants.
     assert_eq!(lib.combinational().count(), 324);
@@ -417,7 +497,7 @@ fn sky130_full_library_maps_epfl() {
     assert_eq!(lc.skipped.multi_output, 10);
     assert_eq!(lc.library.len(), 82);
     assert_eq!(lc.skipped.class_member, 243);
-    // ABC's default slew: index_1[7/3] of the smallest inverter (clkinv_1).
+    // ABC's default slew: index_1[7/3] of the inverter class representative.
     assert!((lc.slew - 53.1329).abs() < 1e-6, "slew {}", lc.slew);
     let t = std::time::Instant::now();
     let m = Matcher::new(&lc.library, Vec::new()).unwrap();
@@ -436,13 +516,13 @@ fn sky130_full_library_maps_epfl() {
             let mapped = r.netlist.to_aig(&lc.library).unwrap();
             let v = cec(&g, &mapped, &CecOptions::default()).unwrap().verdict;
             assert!(matches!(v, CecVerdict::Equivalent), "{d}");
-            let t = nldm_timing(&r.netlist, &lc, &lib, &StaOptions::default()).unwrap();
+            let t = nldm_timing(&r.netlist, &lc, &StaOptions::default()).unwrap();
             assert!(t.delay > 0.0);
             // The BLIF names Liberty cells and pins and reads back.
             let (blif, _) = r.netlist.to_blif(&lc.library, d).unwrap();
             assert!(blif.contains(".gate sky130_fd_sc_hd__"));
             let back = read_mapped_blif(&blif, &lc.library).unwrap();
-            assert!(nldm_timing(&back, &lc, &lib, &StaOptions::default()).is_ok());
+            assert!(nldm_timing(&back, &lc, &StaOptions::default()).is_ok());
             println!("{d}: area {:.1} NLDM delay {:.1} ps", r.stats.area, t.delay);
         }
     }
