@@ -59,8 +59,10 @@
 use crate::{Budget, Pass, PassCtx, PassId, PassOptions, SynthError, VerifyMode, parse_script};
 use eda_core::telemetry::PhaseStats;
 use eda_ir::{Aig, AigLit, IrError, analysis};
-use eda_verify::{FraigOptions, FraigResult};
 use std::time::{Duration, Instant};
+
+mod sweep;
+pub use sweep::{CALLS_RECYCLE, SAT_VAR_MAX, SweepStats};
 
 /// The scripts that produce the second and the third snapshot, each run
 /// on the previous one (ABC `Dar_NewCompress` and `Dar_NewCompress2`).
@@ -127,8 +129,11 @@ pub struct DchStats {
     pub classes: usize,
     /// Members of those classes (representatives not counted).
     pub choices: usize,
-    /// Equivalent nodes left out because they would make classes cyclic.
+    /// Equivalent nodes that [`Aig::add_choice`] refused (they would make
+    /// classes cyclic, or already head a class of their own).
     pub rejected: usize,
+    /// Counters of the equivalence sweep.
+    pub sweep: SweepStats,
 }
 
 /// Wall-clock time of the phases of one [`dch_profiled`] run.
@@ -257,15 +262,17 @@ pub fn dch_with(
         ..DchStats::default()
     };
     lap(&mut prof.union);
-    let o = FraigOptions {
-        sim_words: opts.sim_words.max(1),
-        seed: ctx.seed ^ FraigOptions::default().seed,
-        conflict_limit: Some(opts.conflicts),
-        ..FraigOptions::default()
-    };
-    let r = eda_verify::fraig(&t, &o)?;
+    let (equiv, sweep_stats) = sweep::sweep(
+        &t,
+        &sweep::SweepOptions {
+            words: opts.sim_words.max(1),
+            conflicts: opts.conflicts,
+            seed: ctx.seed ^ 0x00f1_a1c5,
+        },
+    );
+    stats.sweep = sweep_stats;
     lap(&mut prof.fraig);
-    let mut g = derive(aig, &t, &r, &mut stats)?;
+    let mut g = derive(aig, &t, &equiv, &mut stats)?;
     lap(&mut prof.choices);
     let _ = g.compact();
     lap(&mut prof.compact);
@@ -288,11 +295,12 @@ fn resolve(repr: &[AigLit], mut l: AigLit) -> AigLit {
     l
 }
 
-/// Builds the choice graph of the union `t` from the classes of its
-/// reduction `r` (see the module documentation, "The choice graph"); the
-/// result has `shell`'s inputs, latches, names and sinks (those of `t`,
-/// mapped), and is not compacted.
-fn derive(shell: &Aig, t: &Aig, r: &FraigResult, stats: &mut DchStats) -> Result<Aig, IrError> {
+/// Builds the choice graph of the union `t` from its proven classes
+/// (`equiv[n]`: the earliest node equivalent to `n`, with phase, or
+/// `INVALID`; see the module documentation, "The choice graph"). The
+/// result has `shell`'s inputs, latches and names and the sinks of `t`,
+/// mapped; it is not compacted.
+fn derive(shell: &Aig, t: &Aig, equiv: &[AigLit], stats: &mut DchStats) -> Result<Aig, IrError> {
     // An empty copy of the interface: every AND dies once no sink uses it.
     let mut g = shell.clone();
     let _ = g.map_sinks(|_| AigLit::FALSE)?;
@@ -306,22 +314,14 @@ fn derive(shell: &Aig, t: &Aig, r: &FraigResult, stats: &mut DchStats) -> Result
     for (i, l) in t.latches().iter().enumerate() {
         map[l.node.index()] = g.latches()[i].node.lit();
     }
-    // Reduced node (class) → literal of `g` equivalent to it.
-    let mut head = vec![AigLit::INVALID; r.aig.num_nodes()];
-    head[0] = AigLit::FALSE;
-    for (i, &n) in r.aig.inputs().iter().enumerate() {
-        head[n.index()] = g.inputs()[i].lit();
-    }
-    for (i, l) in r.aig.latches().iter().enumerate() {
-        head[l.node.index()] = g.latches()[i].node.lit();
-    }
     // Node of `g` → literal of the node its fanouts use instead.
     let mut repr: Vec<AigLit> = Vec::with_capacity(g.num_nodes() + t.num_ands());
     for n in t.and_nodes() {
-        let m = r.map[n.index()];
-        if m.is_valid() && !r.aig.is_and(m.node()) {
-            // Equivalent to an input or a constant.
-            map[n.index()] = head[m.node().index()] ^ m.is_compl();
+        // n ≡ e (an earlier node) if `e` is valid.
+        let e = equiv[n.index()];
+        if e.is_valid() && !t.is_and(e.node()) {
+            // Equivalent to an input or the constant.
+            map[n.index()] = map[e.node().index()] ^ e.is_compl();
             continue;
         }
         let (a, b) = (t.fanin0(n), t.fanin1(n));
@@ -332,17 +332,12 @@ fn derive(shell: &Aig, t: &Aig, r: &FraigResult, stats: &mut DchStats) -> Result
             repr.resize(g.num_nodes(), AigLit::INVALID);
         }
         map[n.index()] = l;
-        if !m.is_valid() {
+        if !e.is_valid() {
             continue;
         }
-        // n ≡ class ^ p, l ≡ n.
-        let (class, p) = (m.node().index(), m.is_compl());
-        let h = resolve(&repr, head[class]);
-        if !h.is_valid() {
-            head[class] = l ^ p;
-            continue;
-        }
-        // l ≡ h ^ p: the node of `l` becomes a member of the class of `h`.
+        // l ≡ n ≡ h ^ p, with h the (resolved) copy of the earlier node.
+        let p = e.is_compl();
+        let h = resolve(&repr, map[e.node().index()]);
         let (rn, xn) = (h.node(), l.node());
         if rn == xn || !g.is_and(xn) || xn.index() < rn.index() {
             // The same node, a literal, or an older node: nothing to add.

@@ -13,7 +13,7 @@
 
 use eda_ir::io::{AigerFormat, read_aiger, to_aiger_bytes};
 use eda_ir::{Aig, AigLit, AigNode};
-use eda_synth::{DchProfile, PassCtx, dch_profiled, dch::DEFAULT_CONFLICTS};
+use eda_synth::{DchProfile, PassCtx, dch::DEFAULT_CONFLICTS, dch_profiled};
 use eda_verify::{CecOptions, CecVerdict, cec};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -24,10 +24,7 @@ use std::time::Duration;
 /// gives the class no new cuts. Returns (classes with at least one such
 /// member, such members).
 fn distinct_members(g: &Aig) -> (usize, usize) {
-    let class = |l: AigLit| -> AigLit {
-        g.choice_repr(l.node())
-            .map_or(l, |r| r ^ l.is_compl())
-    };
+    let class = |l: AigLit| -> AigLit { g.choice_repr(l.node()).map_or(l, |r| r ^ l.is_compl()) };
     let key = |n: AigNode, phase: bool| -> (u32, u32, bool) {
         let (a, b) = (class(g.fanin0(n)), class(g.fanin1(n)));
         let (a, b) = if a.raw() <= b.raw() { (a, b) } else { (b, a) };
@@ -71,7 +68,9 @@ fn main() {
     println!(
         "| design | ANDs | union | ANDs after | classes | members | distinct classes | distinct members | rejected | snap1 | snap2 | union | fraig | choices | compact | total (s) | CEC |"
     );
-    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|");
+    println!(
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+    );
     let ms = |d: Duration| format!("{:.0}", d.as_secs_f64() * 1e3);
     let mut sum = [0usize; 6];
     let mut total = 0.0f64;
@@ -131,6 +130,9 @@ fn main() {
             ms(prof.compact),
             if ok { "ok" } else { "FAIL" }
         );
+        if std::env::var_os("DCH_SAT").is_some() {
+            println!("  {name}: {:?}", stats.sweep);
+        }
         sum[0] += g.num_ands();
         sum[1] += h.num_ands();
         sum[2] += stats.classes;
