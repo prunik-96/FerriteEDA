@@ -20,6 +20,11 @@ thiserror.workspace = true
 eda-core.workspace = true
 eda-synth.workspace = true
 proptest.workspace = true
+criterion.workspace = true
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "lut"
+harness = false

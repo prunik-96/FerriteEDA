@@ -37,7 +37,7 @@
 //! whichever member's structure gives the best cut.
 //!
 //! The result is a [`LutNetwork`]; [`LutNetwork::to_aig`] rebuilds it for
-//! equivalence checking with [`eda_verify::cec`].
+//! equivalence checking with [`eda_verify::cec()`].
 
 pub mod network;
 
@@ -66,6 +66,8 @@ pub enum LutError {
 }
 
 /// Parameters of [`map`]. Defaults are ABC `if -K 6`.
+// Independent on/off options of the flow, as ABC's flags.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug)]
 pub struct LutParams {
     /// LUT size `K`, `2..=6` (default 6).
@@ -80,6 +82,12 @@ pub struct LutParams {
     pub flow_passes: usize,
     /// Exact-area passes (default 2).
     pub exact_passes: usize,
+    /// With [`Self::preprocess`], also run area recovery from the mapping
+    /// of the first delay pass and keep whichever result has fewer LUTs
+    /// (default on). The extra delay passes help most designs and hurt a
+    /// few (long chains such as EPFL `priority`); this takes the better of
+    /// both for about 1.5× the time.
+    pub portfolio: bool,
     /// Relax the depth target by this percentage of the optimum found by
     /// the delay pass (default 0).
     pub relax_percent: u32,
@@ -104,6 +112,7 @@ impl Default for LutParams {
             preprocess: true,
             flow_passes: 1,
             exact_passes: 2,
+            portfolio: true,
             relax_percent: 0,
             delay_target: None,
             minimize_support: true,
@@ -129,6 +138,9 @@ impl LutParams {
 pub struct PassStats {
     /// Pass name (`delay`, `delay-2`, `delay-area`, `flow`, `exact`).
     pub name: &'static str,
+    /// 0 for the main sequence, 1 for the portfolio branch
+    /// ([`LutParams::portfolio`]).
+    pub branch: usize,
     /// LUTs in the mapping after the pass (before materialising
     /// complemented outputs).
     pub luts: usize,
@@ -145,6 +157,8 @@ pub struct PassStats {
 pub struct LutStats {
     /// Every finished pass, in order.
     pub passes: Vec<PassStats>,
+    /// The branch whose mapping was kept (see [`LutParams::portfolio`]).
+    pub branch: usize,
     /// The budget or the cancellation stopped the run early.
     pub stopped: bool,
     /// Depth target used for the required times (`None` in area-only
@@ -528,79 +542,154 @@ pub fn map(aig: &Aig, params: &LutParams) -> Result<LutMapping, MapError> {
         st.est[i] = st.struct_refs[i] as f32;
     }
 
-    let mut schedule: Vec<(&'static str, Kind, Sort)> = Vec::new();
     let first = Kind::Delay { guard: false };
     let guard = Kind::Delay { guard: true };
+    let mut lead: Vec<(&'static str, Kind, Sort)> = Vec::new();
     if params.area_only {
-        schedule.push(("delay-area", first, Sort::Area));
+        lead.push(("delay-area", first, Sort::Area));
     } else {
-        schedule.push(("delay", first, Sort::Delay));
+        lead.push(("delay", first, Sort::Delay));
         if params.preprocess {
-            schedule.push(("delay-2", guard, Sort::DelayArea));
-            schedule.push(("delay-area", guard, Sort::Area));
+            lead.push(("delay-2", guard, Sort::DelayArea));
+            lead.push(("delay-area", guard, Sort::Area));
         }
     }
-    schedule.extend(std::iter::repeat_n(
+    let mut recovery: Vec<(&'static str, Kind, Sort)> = Vec::new();
+    recovery.extend(std::iter::repeat_n(
         ("flow", Kind::Flow, Sort::Area),
         params.flow_passes,
     ));
-    schedule.extend(std::iter::repeat_n(
+    recovery.extend(std::iter::repeat_n(
         ("exact", Kind::Exact, Sort::Area),
         params.exact_passes,
     ));
 
-    let mut stats = LutStats::default();
-    let mut target: Option<u32> = None;
-    let mut snapshot: Option<Snapshot> = None;
-    for (name, kind, sort) in schedule {
+    let mut run = Run {
+        engine: &mut engine,
+        order: &order,
+        sinks: &sinks,
+        params,
+        stats: LutStats::default(),
+        target: None,
+        last: None,
+        branch: 0,
+    };
+    // Branch 0: the lead passes, then area recovery.
+    let mut after_delay: Option<Snapshot> = None;
+    let mut going = true;
+    for (i, &(name, kind, sort)) in lead.iter().chain(&recovery).enumerate() {
+        going = run.pass(&mut st, name, kind, sort)?;
+        if i == 0 && going {
+            after_delay = Some(Snapshot::take(&st));
+        }
+        if !going {
+            break;
+        }
+    }
+    // Branch 1 (portfolio): area recovery straight from the delay pass,
+    // kept if it gives fewer LUTs.
+    if going && params.portfolio && lead.len() > 1 && !recovery.is_empty() {
+        let luts_a = run.stats.passes.last().map_or(usize::MAX, |p| p.luts);
+        let result_a = Snapshot::take(&st);
+        if let Some(snap) = after_delay {
+            snap.restore(&mut st);
+            finalize_pass(&mut st, &order, &sinks);
+            set_required(&mut st, &order, &sinks, run.target);
+            run.branch = 1;
+            run.last = None;
+            let mut done = true;
+            for &(name, kind, sort) in &recovery {
+                if !run.pass(&mut st, name, kind, sort)? {
+                    done = false;
+                    break;
+                }
+            }
+            let luts_b = run.stats.passes.last().map_or(usize::MAX, |p| p.luts);
+            if done && luts_b < luts_a {
+                run.stats.branch = 1;
+            } else {
+                result_a.restore(&mut st);
+                finalize_pass(&mut st, &order, &sinks);
+            }
+        }
+    }
+    let Run {
+        mut stats, target, ..
+    } = run;
+    stats.target = target;
+    let network = derive_network(aig, &st, &order, &sinks, &mut stats);
+    stats.time = start.elapsed();
+    Ok(LutMapping { network, stats })
+}
+
+/// Runs passes and keeps the statistics.
+struct Run<'a> {
+    engine: &'a mut CutEngine,
+    order: &'a [AigNode],
+    sinks: &'a [AigLit],
+    params: &'a LutParams,
+    stats: LutStats,
+    target: Option<u32>,
+    /// The state after the last finished pass of the current branch.
+    last: Option<Snapshot>,
+    branch: usize,
+}
+
+impl Run<'_> {
+    /// Runs one pass; `Ok(false)` if the run must stop (budget or
+    /// cancellation), with `st` holding the last finished mapping.
+    fn pass(
+        &mut self,
+        st: &mut State,
+        name: &'static str,
+        kind: Kind,
+        sort: Sort,
+    ) -> Result<bool, MapError> {
         let t0 = Instant::now();
         if matches!(kind, Kind::Delay { .. }) {
             st.refs.clone_from(&st.struct_refs);
         }
-        let mut ranking = Ranking {
-            st: &mut st,
-            kind,
-            sort,
-        };
-        let result = engine.run(&mut ranking);
-        match result {
+        let mut ranking = Ranking { st, kind, sort };
+        match self.engine.run(&mut ranking) {
             Ok(cut_stats) => {
-                let (luts, depth) = finalize_pass(&mut st, &order, &sinks);
-                if target.is_none() && !params.area_only {
-                    let relaxed =
-                        (u64::from(depth) * u64::from(100 + params.relax_percent) / 100) as u32;
-                    target = Some(relaxed.max(params.delay_target.unwrap_or(0)).max(depth));
+                let (luts, depth) = finalize_pass(st, self.order, self.sinks);
+                if self.target.is_none() && !self.params.area_only {
+                    let relaxed = (u64::from(depth) * u64::from(100 + self.params.relax_percent)
+                        / 100) as u32;
+                    self.target = Some(
+                        relaxed
+                            .max(self.params.delay_target.unwrap_or(0))
+                            .max(depth),
+                    );
                 }
-                set_required(&mut st, &order, &sinks, target);
-                stats.passes.push(PassStats {
+                set_required(st, self.order, self.sinks, self.target);
+                self.stats.passes.push(PassStats {
                     name,
+                    branch: self.branch,
                     luts,
                     depth,
                     time: t0.elapsed(),
                     cuts: cut_stats,
                 });
-                snapshot = Some(Snapshot::take(&st));
+                if st.stop() {
+                    self.stats.stopped = true;
+                    return Ok(false);
+                }
+                self.last = Some(Snapshot::take(st));
+                Ok(true)
             }
             Err(MapError::Cuts(crate::cuts::CutError::Cancelled)) => {
-                stats.stopped = true;
-                let Some(snap) = snapshot.take() else {
+                self.stats.stopped = true;
+                let Some(snap) = self.last.take() else {
                     return Err(LutError::Cancelled.into());
                 };
-                snap.restore(&mut st);
-                finalize_pass(&mut st, &order, &sinks);
-                break;
+                snap.restore(st);
+                finalize_pass(st, self.order, self.sinks);
+                Ok(false)
             }
-            Err(e) => return Err(e),
-        }
-        if st.stop() {
-            stats.stopped = true;
-            break;
+            Err(e) => Err(e),
         }
     }
-    stats.target = target;
-    let network = derive_network(aig, &st, &order, &sinks, &mut stats);
-    stats.time = start.elapsed();
-    Ok(LutMapping { network, stats })
 }
 
 /// Recomputes the mapping references from the sinks; returns the number
@@ -611,7 +700,9 @@ fn finalize_pass(st: &mut State, order: &[AigNode], sinks: &[AigLit]) -> (usize,
     for s in sinks {
         let i = s.node().index();
         st.refs[i] += 1;
-        depth = depth.max(st.arrival[i]);
+        // A complemented input at a sink becomes an inverter LUT.
+        let inv = s.is_compl() && !st.is_class[i] && s.node() != AigNode::CONST0;
+        depth = depth.max(st.arrival[i]).max(u32::from(inv));
     }
     let mut luts = 0;
     for &c in order.iter().rev() {

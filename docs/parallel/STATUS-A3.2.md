@@ -11,9 +11,9 @@
 | Milestone | Content | State |
 |---|---|---|
 | A3.2a | `eda_map::cuts`: choice-aware priority cuts | **done** |
-| A3.2b | `eda_map::lut`: delay mapping, area flow, exact area, `LutNetwork` | — |
-| A3.2c | choices (`dch` output), soundness tests | — |
-| A3.2d | `examples/epfl_lut.rs` vs ABC, criterion bench | — |
+| A3.2b | `eda_map::lut`: delay mapping, area flow, exact area, `LutNetwork` | **done** |
+| A3.2c | choices (`dch` output), soundness tests | **done** (numbers below; ABC on our output pending) |
+| A3.2d | `examples/epfl_lut.rs` vs ABC, criterion bench | example + bench done; ABC cross-check pending |
 | A3.2e | ADR-019, `HANDOFF-A3.2.md` | — |
 
 ## Public API
@@ -78,6 +78,76 @@ For a cell mapper (A3.3): use `keep_cuts: true` to enumerate once and
 match afterwards (`cuts(class)`), or match inside `evaluate`/`finish`
 during the pass; the class's negative phase is `!cut.truth()`.
 
+### `eda_map::lut` (A3.2b; `LutError`, `LutMapping`, `LutNetwork`, `LutParams`, `LutStats` re-exported)
+
+```rust
+pub enum LutError { InvalidParams(String), Unsupported(String), Cancelled }   // MapError::Lut(#[from])
+pub struct LutParams {            // Default = ABC `if -K 6`
+    pub lut_size: usize,          // K, 2..=6 (6)
+    pub cuts: usize,              // C (8)
+    pub area_only: bool,          // ABC if -a (false)
+    pub preprocess: bool,         // ABC fPreprocess: two extra delay passes (true)
+    pub flow_passes: usize,       // area-flow passes (1)
+    pub exact_passes: usize,      // exact-area passes (2)
+    pub portfolio: bool,          // also recover area from the first delay mapping, keep the smaller (true)
+    pub relax_percent: u32,       // depth relaxation over the optimum (0)
+    pub delay_target: Option<u32>,// depth target when above the optimum (None)
+    pub minimize_support: bool,   // drop unused cut leaves (true)
+    pub time_budget: Option<Duration>,
+    pub cancel: eda_query::CancellationToken,
+}
+impl LutParams { pub fn new(k: usize) -> Self; }
+pub fn map(aig: &Aig, params: &LutParams) -> Result<LutMapping, MapError>;
+pub struct LutMapping { pub network: LutNetwork, pub stats: LutStats }
+pub struct LutStats { pub passes: Vec<PassStats>, pub branch: usize, pub stopped: bool, pub target: Option<u32>, pub output_luts: usize, pub time: Duration }
+pub struct PassStats { pub name: &'static str, pub branch: usize, pub luts: usize, pub depth: u32, pub time: Duration, pub cuts: CutStats }
+pub enum Driver { Const0, Ci(u32), Lut(u32) }
+pub struct Signal { pub driver: Driver, pub compl: bool }
+pub struct Lut<'a> { pub fanins: &'a [Driver], pub truth: u64 }
+pub struct LutLatch { pub next: Signal, pub init: LatchInit, pub name: Option<String> }
+impl LutNetwork {
+    pub fn num_luts(&self) -> usize;  pub fn num_inputs(&self) -> usize;  pub fn num_cis(&self) -> usize;
+    pub fn lut(&self, i: usize) -> Lut<'_>;  pub fn luts(&self) -> impl ExactSizeIterator<Item = Lut<'_>>;
+    pub fn num_edges(&self) -> usize;  pub fn outputs(&self) -> &[Signal];  pub fn latches(&self) -> &[LutLatch];
+    pub fn size_histogram(&self) -> [usize; 7];  pub fn levels(&self) -> Vec<u32>;  pub fn depth(&self) -> u32;
+    pub fn to_aig(&self) -> Aig;                       // ISOP per LUT, same interface and names
+    pub fn check_equivalence(&self, aig: &Aig) -> Result<CecVerdict, MapError>;  // eda_verify::cec
+    pub fn to_blif(&self) -> String;                   // .names / .latch, for ABC read_blif; cec
+}
+```
+
+Complemented outputs are materialised: a LUT used only complemented takes
+the complement; a LUT also used positively gets a complemented copy (same
+level); a complemented input gets an inverter LUT. Outputs are therefore
+never complemented except constants, and LUT counts include these LUTs.
+
+## Results (A3.2b–d)
+
+All numbers CEC-proven (`eda_verify::cec`), 4 vCPU container; ABC
+numbers from the coordinator (ABC `ff1075f`). Time is our mapper only.
+`cargo run --release -p eda-map --example epfl_lut`.
+
+| setting | ours LUTs | ours Σdepth | ABC LUTs | ABC Σdepth | our time |
+|---|---:|---:|---:|---:|---:|
+| input vs `if -K 6` | **18,035** | 348 | 19,708 | 348 | 1.54 s (ABC 1.9 s incl. reading) |
+| our `resyn2` vs ABC `resyn2; if -K 6` | **17,354** | **309** | 18,447 | 313 | 1.31 s |
+| our `dch` vs ABC `dch; if -K 6` | **17,401** | **300** | 18,809 | 304 | 3.03 s |
+| our `dch`, `-a` vs ABC `dch; if -K 6 -a` | **16,228** | **550** | 18,477 | 676 | 1.77 s |
+
+Per-design gaps where ABC is better:
+* input `priority` 230 vs 219 (same depth 31): area recovery converges at
+  229–230 from both starting mappings (more passes or C = 16 give 225);
+  ABC's delay mapping of this long chain leaves more slack. Open.
+* `resyn2` `cavlc` 131 vs 121, `i2c` 333 vs 322: different graphs (our
+  `resyn2` vs ABC's); to be separated with ABC `if` on our graph.
+* `dch` `i2c` depth 4 vs 3, `max` 35 vs 34: the choices our `dch` offers
+  (A3.1's work); ABC `if` on our `dch` graph will tell.
+
+Bench (`cargo bench -p eda-map --bench lut`): one delay-ranked cut pass on
+a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
+`enumerate_cuts` 14.6 ms, ABC `cut` 10 ms per HANDOFF); full default flow
+130 ms; EPFL `multiplier` 550 ms.
+
 ## Requests
 
 * To the user/coordinator: building ABC in the scratchpad (`git clone`
@@ -97,3 +167,11 @@ during the pass; the class's negative phase is `!cut.truth()`.
   and engines).
 * `ci/local.sh`: fmt, clippy, test, doc, fuzz build pass; msrv, deny and
   vet are not installed in this container (installing 1.88 now).
+* A3.2b/c: `eda_map::lut` (ABC `if` flow with a portfolio branch),
+  `LutNetwork` (`to_aig`, `to_blif`, `check_equivalence`), tests:
+  proptests (CEC on random AIGs with and without choices for K = 2..6,
+  depth equal to FlowMap's optimum with all cuts, area recovery keeps the
+  delay pass's depth, relaxation/target bounds, BLIF read back by eda-ir
+  and CEC-checked, determinism), EPFL integration test (all 15 designs
+  CEC, small designs after `dch` in delay and area mode, BLIF read back),
+  `examples/epfl_lut.rs`, `benches/lut.rs`. MSRV 1.88 check passes.

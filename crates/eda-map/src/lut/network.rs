@@ -251,7 +251,7 @@ impl LutNetwork {
     }
 
     /// Proves the network equivalent to `aig` (outputs and next-state
-    /// functions) with [`eda_verify::cec`].
+    /// functions) with [`eda_verify::cec()`].
     ///
     /// # Errors
     /// The checker's errors.
