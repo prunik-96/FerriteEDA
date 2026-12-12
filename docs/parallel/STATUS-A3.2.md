@@ -141,7 +141,8 @@ Per-design gaps where ABC is better:
 * `resyn2` `cavlc` 131 vs 121, `i2c` 333 vs 322: different graphs (our
   `resyn2` vs ABC's); to be separated with ABC `if` on our graph.
 * `dch` `i2c` depth 4 vs 3, `max` 35 vs 34: the choices our `dch` offers
-  (A3.1's work); ABC `if` on our `dch` graph will tell.
+  (A3.1's work): with C = 16 or 32 cuts per class the depths stay 4 and
+  35, so priority-cut pruning is not the cause.
 
 Bench (`cargo bench -p eda-map --bench lut`): one delay-ranked cut pass on
 a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
@@ -178,3 +179,6 @@ a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
 * A3.2e: `docs/adr/ADR-019-lut-mapping.md` and
   `docs/parallel/HANDOFF-A3.2.md` (README tables, HANDOFF §3/§4/§5 lines,
   algorithms rows, api-contracts text, ADR registry row).
+* Fix: the cut arena kept growing by one peak per pass (the free list was
+  emptied instead of refilled between passes); now it is reused, tested
+  by `arena_capacity()` staying equal across passes.
