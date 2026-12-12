@@ -311,6 +311,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "eda-frontend"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "eda-core",
+ "eda-query",
+ "proptest",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "eda-ir"
 version = "0.1.0"
 dependencies = [

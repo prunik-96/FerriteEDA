@@ -17,6 +17,7 @@ members = [
     "crates/eda-map",
     # Track B
     "crates/eda-liberty",
+    "crates/eda-frontend",
 ]
 exclude = ["fuzz"]
 
@@ -42,6 +43,7 @@ eda-synth = { path = "crates/eda-synth", version = "0.1.0" }
 eda-map = { path = "crates/eda-map", version = "0.1.0" }
 # Track B
 eda-liberty = { path = "crates/eda-liberty", version = "0.1.0" }
+eda-frontend = { path = "crates/eda-frontend", version = "0.1.0" }
 
 # Core third-party dependencies (versions are pinned by Cargo.lock; see ADR-008).
 rustc-hash = "2.1"

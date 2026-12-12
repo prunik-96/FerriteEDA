@@ -157,3 +157,168 @@ Fuzz smoke matrix: add `liberty`:
 
 (`fuzz/Cargo.toml` already has the `[[bin]] liberty` entry and the
 `eda-liberty` path dependency.)
+
+---
+
+# HANDOFF-B — part B2 (`eda-frontend` core: preprocessor, lexer, parser, AST)
+
+Source of truth: `docs/adr/ADR-031-verilog-frontend.md`; status and
+numbers: `docs/parallel/STATUS-B.md` (section B2).
+
+## README.md (B2)
+
+Crate table row:
+
+```markdown
+| `eda-frontend` | Verilog-2005 + SystemVerilog-subset front end (B2: core): token-level preprocessor (macros with arguments/defaults, pasting, `ifdef`, `include`), lexer, explicit-stack parser (no recursion on any nesting), flat AST with spans, error recovery, incremental per-file parsing through `eda-query` |
+```
+
+Benchmark section:
+
+```markdown
+### eda-frontend: parsing picorv32 (`PICORV32_V=<path> cargo bench -p eda-frontend --bench frontend`)
+
+picorv32.v (github.com/YosysHQ/picorv32 `ef203c2b`, 94.7 KB, 3,049
+lines, 8 modules), preprocessing + lexing + parsing, 4 vCPU Xeon 2.3 GHz:
+**2.24 ms**. The checked-in excerpt (396 lines, ISC) parses in 0.25 ms.
+Corpus: picorv32 (4 files) and yosys `tests/simple` (102 `.v`/`.sv`
+files) — 106/106 parse without errors.
+```
+
+## HANDOFF.md (B2)
+
+§2 file tree, add:
+
+```
+crates/eda-frontend/src/{lib,token,lexer,preproc,diag,ast,print,query}.rs  src/parser/{mod,expr,stmt,decl,item}.rs
+crates/eda-frontend/tests/{constructs,preproc,errors,props,corpus,query}.rs
+crates/eda-frontend/tests/data/{counter.v,gen.v,alu.sv,legacy.v,inc/defs.vh,picorv32_excerpt.v,LICENSE.picorv32}
+crates/eda-frontend/benches/frontend.rs  examples/parse_corpus.rs   fuzz/fuzz_targets/verilog.rs
+```
+
+§3 Public API, new block:
+
+````markdown
+### eda-frontend (B2: parse; elaboration API of §2 follows in B3)
+```rust
+pub struct PreprocessOptions { pub defines: Vec<(String, String)>, pub include_dirs: Vec<PathBuf>, pub language: Option<Language> }
+pub fn parse_text(sources: &mut SourceMap, name: &str, text: &str, opts: &PreprocessOptions) -> (SourceUnit, Diagnostics);
+pub fn parse_file(sources: &mut SourceMap, path: &Path, opts: &PreprocessOptions) -> (Option<SourceUnit>, Diagnostics); // None: unreadable
+pub fn parse_source(file: FileId, name: &str, text: &str, opts, resolver: &mut dyn IncludeResolver) -> ParsedFile;
+pub trait IncludeResolver { fn resolve(&mut self, name: &str, from: FileId) -> Option<(FileId, Arc<str>)>; }  // NoIncludes, FsIncludeResolver
+pub struct ParsedFile { pub unit: SourceUnit, pub diagnostics: Vec<Diagnostic>, pub expansions: Vec<Expansion>, pub includes: Vec<FileId>, pub missing_includes }
+pub struct Expansion { pub name: Symbol, pub call_site: Span, pub definition: Span, pub parent: u32 }
+pub struct DirectiveState { pub default_nettype: DefaultNettype, pub timescale: Option<Symbol>, pub celldefine: bool, pub unconnected_drive: Option<bool> }
+pub enum Language { Verilog2005, SystemVerilog }   // from_file_name: .sv/.svh = SV
+pub struct Token { pub kind: TokenKind, pub text: Symbol, pub span: Span /* physical */, pub site: Span /* call site */, pub expansion: u32, pub flags: u8 }
+pub enum FrontendError { Io { path, source }, Query(QueryError) }   // to_diagnostic()
+// incremental (eda_query): inputs SourceText(FileId→SourceInput{name,text}), Options(()→Arc<PreprocessOptions>), IncludeLookup((String, FileId)→Option<FileId>); query ParseFile(FileId→Arc<ParsedFile>)
+pub struct Workspace;  // new(opts), set_options, set_file(path, text) -> FileId (new id on change), load(path), file_id(path), parse(file) -> Result<Arc<ParsedFile>, FrontendError>, sources(), stats()
+pub mod ast {  // flat arenas, typed u32 ids, List<T> ranges (Ast::list / push_list), names: Names (Interner with content Eq)
+  SourceUnit { ast: Ast, items: List<ItemId>, file, language }  // modules(), module(name)
+  Ast { exprs, stmts, items, modules, types, dims, decls, ports, conns, insts, case_items, gen_arms, attrs, events, timings, enum_members, net_assigns, delays }
+  ExprKind { Ident, Number(Number{size,signed,base,based,digits}), UnbasedUnsized, Real, Str, Unary, Binary, Cond, Concat, Replicate, Index, Slice{kind: Range|PlusUp|MinusDown},
+             Member, Call, SysCall, Cast{target: Expr|Type|Signed|Unsigned}, MinTypMax, Empty }
+  StmtKind { Null, Block{par,label,stmts}, Decl, Assign{op,nonblocking,lhs,rhs,timing}, IncDec, If{qualifier}, Case{kind: Case|Casez|Casex, items}, For, While, DoWhile, Repeat,
+             Forever, Timed{timing,body}, Wait, Trigger, Expr, Disable, Return, Break, Continue, ProcAssign, Assert }
+  ItemKind { Module, Primitive, Decl(Decl{kind: Net|Var|Param|Localparam|Specparam|Genvar, ty, names, delay}), PortDecl, Typedef, ContAssign, Always{kind: Always|Comb|Ff|Latch},
+             Initial, Final, Function(Subroutine), Task(Subroutine), Instance{module,params,instances}, Gate, Defparam, Generate, GenBlock, GenIf, GenCase, GenFor, Specify, Assertion }
+  Module { kind, name, params: List<ItemId>, ports: List<PortId>, ansi, items, directives: DirectiveState, attrs, end_label, span }
+  Port { dir, net, var, ty, name, dims, default, expr, attrs, span }  // ANSI: direction/type inherited; non-ANSI: name and/or expr
+  DataType { kind: TypeKind{Implicit, Reg, Logic, Bit, Integer, Int, Shortint, Longint, Byte, Time, Real, Shortreal, Realtime, String, Event, Void, Named, Enum{base, members}}, signing, packed }
+}
+pub mod print { pub fn expr_to_string(ast: &Ast, e: ExprId) -> String; }   // fully parenthesised; parse ∘ print is the identity on trees
+pub mod diag::code { LEX V0001, PP_* V0101–V0108, SYNTAX V0201, LABEL V0202, LITERAL V0203, SKIPPED V0301, UNSUPPORTED V0302, LIMIT V0303, IO V0401 }
+pub const MAX_ERRORS = 200, MAX_EXPANSION_DEPTH = 256, MAX_INCLUDE_DEPTH = 32, MAX_EXPANSIONS = 2^20, MAX_TOKENS = 2^22;
+```
+````
+
+§4 Invariants, new bullet:
+
+```markdown
+* **Verilog front end.** Never panics; nothing recurses over input
+  nesting (preprocessor source stack, explicit-stack automata for
+  expressions, statements and items, iterative printer, `Box`-free AST),
+  so 100 k-deep nesting parses on a 2 MiB stack. Every token keeps its
+  physical `span` and its call-site `site`; AST spans are sites (always in
+  the compiled file or an include). Diagnostics have a code and a primary
+  span; macro tokens add labels at the body and the `define`. Recovery at
+  statement and item level; ≤ 200 errors per file. Operator precedence is
+  1364-2005 Table 5-4 (binary left-associative, `?:` right). ANSI ports
+  carry inherited direction/type; `var` follows 1800-2017 §23.2.2.3. SV
+  keywords only in `.sv`/`.svh` (or `language`). Per-file compilation
+  units (macros do not leak between files). `Workspace::parse` of an
+  unchanged file is a memo hit; a changed file gets a new `FileId`.
+```
+
+§5 ADR registry row:
+
+```markdown
+| 031 | `eda-frontend` core: token-level preprocessor with physical/call-site spans and expansion records, recursion check through the expansion chain and size limits; explicit-stack automata for expressions (1364-2005 precedence), statements and generate items; flat `u32`-id AST; recovery at statement/item level; `ParseFile` query with include lookups as inputs |
+```
+
+§6 dependencies: no new entries (eda-core, eda-query, thiserror; dev
+proptest, criterion). §7: eda-frontend 48 tests (workspace 372); parse
+time picorv32 2.24 ms; corpus 106/106. §1/§8: B2 done, B3 (elaboration
+to `eda_ir`, `read_verilog`, `Design`) next.
+
+## docs/algorithms.md (B2)
+
+```markdown
+## eda-frontend
+
+`n` = bytes of the source, `t` = preprocessed tokens, `d` = macro expansion depth.
+
+| Algorithm | Time | Memory | Source | Module |
+|---|---|---|---|---|
+| Byte-level lexer (longest-match punctuation, based/real literals, escaped and system identifiers, attributes, directives) | `O(n)` | `O(n)` | IEEE 1364-2005 §3, IEEE 1800-2017 §5 | `lexer` |
+| Token-level preprocessor over a source stack: `define` with arguments/defaults, substitution + rescan, pasting, stringification, conditional stack, includes; recursion check along the expansion chain | `O(t · d)` | `O(t)` | IEEE 1364-2005 §19, IEEE 1800-2017 §22 | `preproc` |
+| Expressions: operator-precedence parsing with explicit operator and bracket frames | `O(tokens)` | `O(nesting)` heap | IEEE 1364-2005 §5, Table 5-4; Dijkstra 1961 | `parser/expr` |
+| Statements and module/generate items: push-down automata (head / reduce over frame stacks) with statement- and item-level error recovery | `O(tokens)` | `O(nesting)` heap | IEEE 1364-2005 A.1–A.6, IEEE 1800-2017 A.1–A.6 | `parser/stmt`, `parser/item` |
+| Incremental per-file parse: red-green memo with include lookups as inputs | hit `O(1)` | `O(files)` | ADR-009 | `query` |
+```
+
+## docs/api-contracts.md (B2)
+
+```markdown
+## eda-frontend — B2 implemented (track B): parsing
+
+The elaboration contract of `docs/parallel-plan.md` §2 (`read_verilog`,
+`Design`, `FrontendOptions`) is delivered in B3 on top of this API
+(ADR-031).
+
+* `parse_text(sources, name, text, opts) -> (SourceUnit, Diagnostics)`,
+  `parse_file(sources, path, opts) -> (Option<SourceUnit>, Diagnostics)`
+  (`None` only if the file cannot be read): never panic; diagnostics in
+  discovery order; includes searched in the including file's directory,
+  then `include_dirs`, and registered in `sources`.
+* `SourceUnit`: every module of the file, also after errors (recovery);
+  AST spans are call sites; `Module::directives` is the directive state at
+  `module`; ANSI ports have inherited direction/type filled in.
+* Languages: Verilog-2005; SystemVerilog subset listed in ADR-031
+  (`.sv`/`.svh` or `PreprocessOptions::language`). Unsupported SV
+  constructs are errors `V0302`; `specify` and UDPs are skipped with
+  warning `V0301`.
+* `Workspace`: `set_file` returns a new `FileId` when the text changes;
+  `parse(file)` re-executes only if the text, the options or an include
+  (resolution or text) changed (`stats().executions` counts runs).
+* `print::expr_to_string`: fully parenthesised Verilog that parses back
+  to the same tree.
+```
+
+## docs/adr/README.md (B2)
+
+```markdown
+| [031](ADR-031-verilog-frontend.md) | eda-frontend: token-level preprocessor, explicit-stack parser, flat AST | Accepted |
+```
+
+## .github/workflows/ci.yml (B2)
+
+Fuzz smoke matrix: add `verilog`:
+
+```yaml
+        target: [aiger_ascii, aiger_binary, blif, dimacs_solve, drat_parse, genlib, liberty, verilog]
+```
+
+(`fuzz/Cargo.toml` already has the `[[bin]] verilog` entry and the
+`eda-frontend` path dependency.)
