@@ -35,6 +35,9 @@ use crate::lit::{AigLit, AigNode, MAX_NODE};
 use eda_core::hash::{FxHashMap, FxHashSet};
 use eda_core::{IndexVec, Interner, Symbol};
 
+mod choice;
+pub use choice::ChoiceScratch;
+
 eda_core::define_index! {
     /// Index of a primary input.
     pub struct InputId;
@@ -241,6 +244,7 @@ pub struct Aig {
     node_names: FxHashMap<AigNode, Symbol>,
     choice_next: Vec<AigNode>,
     choice_repr: Vec<AigLit>,
+    choice_scratch: ChoiceScratch,
     num_ands: usize,
     config: StrashConfig,
     model_name: Option<String>,
@@ -296,6 +300,7 @@ impl Aig {
             node_names: FxHashMap::default(),
             choice_next: Vec::new(),
             choice_repr: Vec::new(),
+            choice_scratch: ChoiceScratch::new(),
             num_ands: 0,
             config,
             model_name: None,
@@ -1102,166 +1107,6 @@ impl Aig {
     }
 
     // ===================================================================
-    // Choices
-    // ===================================================================
-
-    fn ensure_choice_tables(&mut self) {
-        if self.choice_next.is_empty() {
-            self.choice_next = vec![AigNode::INVALID; self.kind.len()];
-            self.choice_repr = vec![AigLit::INVALID; self.kind.len()];
-        }
-    }
-
-    /// Declares that node `alt.node()` with phase `alt.is_compl()` is
-    /// functionally equivalent to `repr` (i.e. `repr ≡ alt`), adding it to
-    /// `repr`'s choice class. The equivalence itself is a precondition
-    /// (verify it with `eda-verify`); structural validity is checked here.
-    ///
-    /// The class must stay acyclic for mapping, where a class stands for
-    /// all its members at once: neither `repr`'s class may be in the fanin
-    /// of `alt`, nor `alt` in the fanin of the class, with fanins followed
-    /// through choice classes ([`Aig::in_choice_tfi`]; ABC's
-    /// `Dch_ObjCheckTfi`, which needs only the first check because its
-    /// representatives always precede their members).
-    ///
-    /// Complexity: `O(size of both choice-closed fanin cones)`.
-    ///
-    /// # Errors
-    /// [`IrError::InvalidChoice`] if either node is not a live AND, `alt` is
-    /// already in a class, `repr` is itself a non-representative member, or
-    /// the class would be cyclic as above.
-    pub fn add_choice(&mut self, repr: AigNode, alt: AigLit) -> Result<(), IrError> {
-        let m = alt.node();
-        if !self.is_live(repr) || !self.is_and(repr) || !self.is_live(m) || !self.is_and(m) {
-            return Err(IrError::InvalidChoice(
-                "both nodes must be live AND nodes".into(),
-            ));
-        }
-        if repr == m {
-            return Err(IrError::InvalidChoice(
-                "a node cannot be its own choice".into(),
-            ));
-        }
-        self.ensure_choice_tables();
-        if self.choice_repr[m.index()].is_valid() || self.choice_next[m.index()].is_valid() {
-            return Err(IrError::InvalidChoice(format!(
-                "{m:?} already belongs to a class"
-            )));
-        }
-        if self.choice_repr[repr.index()].is_valid() {
-            return Err(IrError::InvalidChoice(format!(
-                "{repr:?} is not a class representative"
-            )));
-        }
-        if self.in_choice_tfi(repr, m) {
-            return Err(IrError::InvalidChoice(format!(
-                "the class of {repr:?} is in the fanin cone of {m:?}"
-            )));
-        }
-        if self.in_choice_tfi(m, repr) {
-            return Err(IrError::InvalidChoice(format!(
-                "{m:?} is in the fanin cone of the class of {repr:?}"
-            )));
-        }
-        // Append at the end of the class list.
-        let mut last = repr;
-        while self.choice_next[last.index()].is_valid() {
-            last = self.choice_next[last.index()];
-        }
-        self.choice_next[last.index()] = m;
-        self.choice_repr[m.index()] = repr.lit_with(alt.is_compl());
-        self.add_ref(m);
-        Ok(())
-    }
-
-    /// `true` if `n` heads a non-trivial choice class.
-    #[must_use]
-    pub fn is_choice_repr(&self, n: AigNode) -> bool {
-        !self.choice_next.is_empty()
-            && self.choice_next[n.index()].is_valid()
-            && !self.choice_repr[n.index()].is_valid()
-    }
-
-    /// For a class member, the representative literal it is equivalent to.
-    #[must_use]
-    pub fn choice_repr(&self, n: AigNode) -> Option<AigLit> {
-        self.choice_repr
-            .get(n.index())
-            .copied()
-            .filter(|l| l.is_valid())
-    }
-
-    /// Members of `repr`'s class as literals equivalent to `repr`
-    /// (excluding `repr` itself).
-    pub fn choices(&self, repr: AigNode) -> impl Iterator<Item = AigLit> + '_ {
-        let mut cur = self
-            .choice_next
-            .get(repr.index())
-            .copied()
-            .unwrap_or(AigNode::INVALID);
-        std::iter::from_fn(move || {
-            if !cur.is_valid() {
-                return None;
-            }
-            let m = cur;
-            cur = self.choice_next[m.index()];
-            Some(m.lit_with(self.choice_repr[m.index()].is_compl()))
-        })
-    }
-
-    /// Number of nodes that are non-representative class members.
-    #[must_use]
-    pub fn num_choices(&self) -> usize {
-        self.choice_repr.iter().filter(|l| l.is_valid()).count()
-    }
-
-    /// Removes all choice classes (members may become dangling).
-    pub fn clear_choices(&mut self) {
-        if self.choice_next.is_empty() {
-            return;
-        }
-        for i in 0..self.kind.len() {
-            if self.choice_repr[i].is_valid() {
-                self.refs[i] -= 1;
-            }
-        }
-        self.choice_next.clear();
-        self.choice_repr.clear();
-    }
-
-    fn unlink_choice(&mut self, n: AigNode) {
-        if self.choice_next.is_empty() {
-            return;
-        }
-        let i = n.index();
-        if let Some(r) = self.choice_repr(n) {
-            // Member: unlink from its class.
-            let mut prev = r.node();
-            while self.choice_next[prev.index()] != n {
-                prev = self.choice_next[prev.index()];
-            }
-            self.choice_next[prev.index()] = self.choice_next[i];
-            self.choice_next[i] = AigNode::INVALID;
-            self.choice_repr[i] = AigLit::INVALID;
-            self.refs[i] -= 1;
-        } else if self.choice_next[i].is_valid() {
-            // Representative: promote the first member.
-            let first = self.choice_next[i];
-            let phase = self.choice_repr[first.index()].is_compl();
-            self.choice_next[i] = AigNode::INVALID;
-            self.choice_repr[first.index()] = AigLit::INVALID;
-            self.refs[first.index()] -= 1;
-            let mut cur = self.choice_next[first.index()];
-            while cur.is_valid() {
-                let p = self.choice_repr[cur.index()].is_compl();
-                // cur ≡ n^p and first ≡ n^phase  ⇒  cur ≡ first^(p⊕phase).
-                self.choice_repr[cur.index()] = first.lit_with(p ^ phase);
-                cur = self.choice_next[cur.index()];
-            }
-        }
-    }
-
-    // ===================================================================
     // Maintenance
     // ===================================================================
 
@@ -1287,48 +1132,6 @@ impl Aig {
                     if self.level[c.index()] > tl && seen.insert(c) {
                         stack.push(c);
                     }
-                }
-            }
-        }
-        false
-    }
-
-    /// `true` if `target` or a member of its choice class is in the
-    /// transitive fanin of `from` (inclusive), where reaching a class member
-    /// reaches the whole class: the fanin cone of a choice graph as
-    /// mapping sees it. Equals [`Aig::in_tfi`] without choices.
-    ///
-    /// Complexity: `O(size of the choice-closed fanin cone of from)`; no
-    /// level pruning, since class members can be at any level.
-    #[must_use]
-    pub fn in_choice_tfi(&self, target: AigNode, from: AigNode) -> bool {
-        if self.choice_next.is_empty() {
-            return self.in_tfi(target, from);
-        }
-        // Every member of a class leads to its representative, so finding
-        // the representative of `target`'s class suffices.
-        let goal = self.choice_repr(target).map_or(target, AigLit::node);
-        let mut seen = FxHashSet::default();
-        let mut stack = vec![from];
-        seen.insert(from);
-        while let Some(n) = stack.pop() {
-            if n == goal {
-                return true;
-            }
-            let mut next = |c: AigNode| {
-                if seen.insert(c) {
-                    stack.push(c);
-                }
-            };
-            if let Some((a, b)) = self.fanins(n) {
-                next(a.node());
-                next(b.node());
-            }
-            if let Some(r) = self.choice_repr(n) {
-                next(r.node());
-            } else {
-                for m in self.choices(n) {
-                    next(m.node());
                 }
             }
         }
@@ -1490,6 +1293,11 @@ impl Aig {
 
     /// Removes all AND nodes not reachable from sinks or choice classes.
     /// Returns the number of removed nodes.
+    ///
+    /// Classes need no checks: class members are referenced and survive,
+    /// and a representative that dies hands its class to its first member;
+    /// removing nodes only removes vertices and edges from the class graph,
+    /// so it stays acyclic. `O(n + removed nodes)`.
     pub fn remove_dangling(&mut self) -> usize {
         let before = self.num_ands;
         for i in 1..self.kind.len() {
@@ -1536,7 +1344,16 @@ impl Aig {
     /// indices are topological and levels are exact. Choice classes whose
     /// nodes survive are preserved.
     ///
-    /// Returns the old-node → new-literal map. `O(n)` expected.
+    /// Classes are carried over without cycle checks when the rebuild only
+    /// renumbers the graph (no node merged or simplified by hashing) and
+    /// the class graph is acyclic, which holds for every graph whose
+    /// classes were formed by [`Aig::add_choice`] and not changed by
+    /// [`Aig::replace`] since: renumbering keeps the class graph as it is.
+    /// Otherwise each member is re-added through [`Aig::add_choice`] and
+    /// left out if it would close a cycle.
+    ///
+    /// Returns the old-node → new-literal map. `O(n)` expected (plus the
+    /// cycle checks on the fallback path).
     pub fn compact(&mut self) -> Remap {
         let order = self.dfs_from_sinks(true);
         let mut g = Self::with_config(self.config);
@@ -1560,11 +1377,19 @@ impl Aig {
                 g.node_names.insert(l.node(), s);
             }
         }
+        // `iso`: every AND became a fresh node over the images of its
+        // fanins (see `transfer_choices`).
+        let mut iso = true;
         for n in order {
             if let Some((a, b)) = self.fanins(n) {
                 let x = map[a.node().index()] ^ a.is_compl();
                 let y = map[b.node().index()] ^ b.is_compl();
+                let fresh = g.kind.len();
                 let r = g.and(x, y);
+                iso &= !r.is_compl()
+                    && r.node().index() == fresh
+                    && ((g.fanin0[fresh] == x && g.fanin1[fresh] == y)
+                        || (g.fanin0[fresh] == y && g.fanin1[fresh] == x));
                 map[n.index()] = r;
                 if let Some(&s) = self.node_names.get(&n)
                     && !r.is_compl()
@@ -1603,23 +1428,7 @@ impl Aig {
         for &l in &self.fairness {
             g.add_fairness(ml(l));
         }
-        if !self.choice_next.is_empty() {
-            for r in 0..self.kind.len() {
-                let rn = AigNode::from_raw(r as u32);
-                if !self.is_choice_repr(rn) {
-                    continue;
-                }
-                let rl = map[r];
-                for m in self.choices(rn).collect::<Vec<_>>() {
-                    let ml_ = map[m.node().index()] ^ m.is_compl();
-                    if rl.is_valid() && ml_.is_valid() {
-                        // repr ≡ m  ⇒  new(repr) ≡ new(m); normalise phase to repr.
-                        let alt = ml_ ^ rl.is_compl();
-                        let _ = g.add_choice(rl.node(), alt);
-                    }
-                }
-            }
-        }
+        self.transfer_choices(&mut g, &map, iso);
         // Two-level rewriting may have collapsed the only consumer of an AND
         // created above, leaving it dangling: remove it and re-compact to
         // restore dense topological numbering, composing the maps so the
@@ -1728,50 +1537,6 @@ impl Aig {
     // ===================================================================
     // Invariants
     // ===================================================================
-
-    /// A class (named by its representative) on a cycle of the graph whose
-    /// nodes are the choice classes, with an edge from the class of each
-    /// fanin to the class of its AND. Iterative DFS, `O(n)`.
-    fn cyclic_choice_class(&self) -> Option<AigNode> {
-        let n = self.kind.len();
-        let class = |x: AigNode| self.choice_repr(x).map_or(x, AigLit::node);
-        // 0 = unvisited, 1 = on the DFS stack, 2 = done.
-        let mut state = vec![0u8; n];
-        for start in 0..n {
-            let s = AigNode::from_raw(start as u32);
-            if state[start] != 0 || class(s) != s || !self.is_live(s) {
-                continue;
-            }
-            // Each frame: a class and the fanin classes still to visit.
-            let mut stack: Vec<(AigNode, Vec<AigNode>)> = Vec::new();
-            let push = |c: AigNode, stack: &mut Vec<(AigNode, Vec<AigNode>)>, state: &mut [u8]| {
-                state[c.index()] = 1;
-                let mut kids = Vec::new();
-                for m in std::iter::once(c).chain(self.choices(c).map(AigLit::node)) {
-                    if let Some((a, b)) = self.fanins(m) {
-                        kids.push(class(a.node()));
-                        kids.push(class(b.node()));
-                    }
-                }
-                stack.push((c, kids));
-            };
-            push(s, &mut stack, &mut state);
-            while let Some((c, kids)) = stack.last_mut() {
-                let c = *c;
-                if let Some(k) = kids.pop() {
-                    match state[k.index()] {
-                        0 => push(k, &mut stack, &mut state),
-                        1 => return Some(k),
-                        _ => {}
-                    }
-                } else {
-                    state[c.index()] = 2;
-                    stack.pop();
-                }
-            }
-        }
-        None
-    }
 
     /// Verifies all structural invariants:
     /// node 0 is the constant; AND fanins are live, canonical
@@ -1887,7 +1652,7 @@ impl Aig {
                 }
             }
             if let Some(c) = self.cyclic_choice_class() {
-                return inv(format!("choice class of {c:?} is in its own fanin cone"));
+                return inv(format!("choice classes are cyclic (at the class of {c:?})"));
             }
         }
         for i in 0..n {
