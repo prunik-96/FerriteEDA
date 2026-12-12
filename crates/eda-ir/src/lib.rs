@@ -49,8 +49,8 @@ pub mod sim;
 pub mod tt;
 
 pub use aig::{
-    Aig, AigStats, ClockDomain, ClockDomainId, ClockEdge, InputId, Latch, LatchId, LatchInit,
-    NodeKind, OutputId, Remap, Reset, ResetKind, StrashConfig,
+    Aig, AigStats, ChoiceScratch, ClockDomain, ClockDomainId, ClockEdge, InputId, Latch, LatchId,
+    LatchInit, NodeKind, OutputId, Remap, Reset, ResetKind, StrashConfig,
 };
 pub use error::IrError;
 pub use lit::{AigLit, AigNode};

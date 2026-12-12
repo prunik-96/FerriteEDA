@@ -42,7 +42,7 @@ mod sop;
 mod verify;
 
 pub use balance::{Balance, balance};
-pub use dch::{Dch, DchStats, dch};
+pub use dch::{Dch, DchOptions, DchProfile, DchStats, dch, dch_profiled, dch_with};
 pub use egraph::Egraph;
 pub use exact::{ExactOptions, ExactResult, SmallAig, exact_aig};
 pub use fraig::Fraig;
