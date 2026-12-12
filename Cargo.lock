@@ -329,6 +329,7 @@ dependencies = [
  "criterion",
  "eda-core",
  "eda-ir",
+ "eda-query",
  "eda-synth",
  "eda-verify",
  "proptest",

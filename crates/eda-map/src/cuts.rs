@@ -205,7 +205,6 @@ impl Cut {
 
 /// Parameters of the cut engine.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct CutParams {
     /// Maximum leaves per cut (`K`), `1..=6`.
     pub max_leaves: usize,
@@ -464,11 +463,21 @@ impl CutEngine {
         self.stats
     }
 
+    /// Frees every slot; the arena keeps its size, so later passes reuse
+    /// it (lowest slots first) without allocating.
     fn release_all(&mut self) {
         for s in &mut self.slot {
             *s = NO_SLOT;
         }
+        let slots = eda_core::index::len_u32(self.store.len() / self.params.max_cuts, "cut slots");
         self.free.clear();
+        self.free.extend((0..slots).rev());
+    }
+
+    /// Cuts the arena can hold (slots × `C`); stable after the first pass.
+    #[must_use]
+    pub fn arena_capacity(&self) -> usize {
+        self.store.len()
     }
 
     fn alloc_slot(&mut self, class: AigNode) -> u32 {
@@ -746,7 +755,7 @@ fn insert<C: Copy>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use eda_ir::cuts::cone_truth;
@@ -1015,10 +1024,13 @@ mod tests {
         e2.run(&mut r2).unwrap();
         assert_eq!(r1.0, r2.0);
         assert!(e1.stats().peak_slots < e2.stats().peak_slots);
-        // A second pass gives the same result.
+        // A second pass gives the same result and does not grow the arena.
+        let cap = e1.arena_capacity();
         let mut r3 = Record(vec![]);
         e1.run(&mut r3).unwrap();
         assert_eq!(r1.0, r3.0);
+        assert_eq!(e1.arena_capacity(), cap);
+        assert_eq!(cap, e1.stats().peak_slots * 8);
     }
 
     #[test]
