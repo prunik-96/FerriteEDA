@@ -448,6 +448,34 @@ pub struct CellNetlist;  // new, add_cell, add_output, num_inputs, num_cells, ce
 pub fn read_mapped_blif(text: &str, lib: &Library) -> Option<CellNetlist>;
 ```
 
+### `eda_map::cell` Liberty libraries and NLDM timing (A3.4, ADR-021)
+
+```rust
+// eda_map::cell — Liberty (A3.4)
+pub struct DeriveOptions { slew: Option<f64> /*None = ABC*/, gain: f64 /*0 = ABC unit delay; 250 = read_lib -G 250*/, classes: bool /*true*/ }
+pub fn from_liberty(&eda_liberty::Library, &DeriveOptions) -> Result<LibertyCells, CellDefError>;
+pub struct LibertyCells { library: Library, sources: IndexVec<CellId, Option<CellSource>>, slew, gain, skipped: SkipCounts }
+pub struct CellSource { cell, inputs: Vec<u32>, output: u32, class: Vec<eda_liberty::CellId>, caps, merged: Vec<PinTiming>, arcs: Vec<Vec<PinTiming>> }
+pub struct PinTiming { sense, cell_rise, cell_fall, rise_transition, fall_transition: Lut }   // from_arc, merge (ABC worst case), propagate
+pub fn expr_from_liberty(&BoolExpr, num_vars) -> Option<Expr>;   pub const CONST0_NAME / CONST1_NAME ("_const0_"/"_const1_")
+pub struct StaOptions { input_slew: 0.0, output_load: 0.0, wire_load: Option<WireLoad>, merge_arcs: true }   pub struct WireLoad { capacitance, slope, fanout_length }
+pub fn nldm_timing(&CellNetlist, &LibertyCells, &StaOptions) -> Result<NldmTiming, StaError>;
+pub struct NldmTiming { arrival, slew, load: Vec<[f64; 2]>, delay, critical_output }   // critical_path(net, cells, opts)
+```
+
+* `from_liberty(&lib, &opts)` builds the mapper library from an
+  `eda_liberty::Library` (ADR-021): single-output combinational cells
+  with 1–6 inputs and an arc from every input; Liberty names and input
+  order; ABC's unit-delay library by default, or with `gain > 0` one cell
+  per function class with ABC's derived delays; pseudo constants
+  `_const0_`/`_const1_`; `skipped` counts every cell left out. It fails
+  only on a negative or non-finite derived number.
+* `nldm_timing(&net, &cells, &opts)` requires `net` to use the cells of
+  `cells.library`; it returns `StaError` (never panics) on unknown cells
+  or shapes. Conventions: ADR-021 (ABC `stime`): merged worst-case arc
+  per input unless `merge_arcs` is off, PI arrival 0 / slew `input_slew`,
+  PO load `output_load`, optional wire load.
+
 ## eda-liberty — implemented (track B, milestone B1)
 
 Contract of `docs/parallel-plan.md` §2, kept exactly; additions and

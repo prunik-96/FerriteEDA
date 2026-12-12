@@ -4,7 +4,7 @@
 * Plan: `docs/parallel-plan.md` §4
 * Finished milestones: chat 1 (stages 0–2); `docs/parallel-plan.md`
   written; **A1 `eda-egraph`**; **A2 `eda-synth`**; **A3 `eda-map`**
-  (except the Liberty adapter and sky130hd, which wait for track B).
+  (with sky130hd, A3.4); track B's **B1 `eda-liberty`** merged.
 * `eda-egraph` is now owned by track C (quality and speed,
   `docs/parallel-plan.md` §5); track A uses it only through its API.
 * **For track C: the NPN-4 library is published** —
@@ -22,9 +22,10 @@
   gives 341 gate outputs; all 341 have the same function and area in
   `eda-liberty`'s model. Next for A: the Liberty adapter in `eda-map`
   (take functions as `eda_liberty::BoolExpr`: Liberty binds `^` tighter
-  than AND, genlib the other way) and sky130hd mapping: under way as A3.4
-  in one agent session on `claude/a3-4-sky130` (NLDM-derived delays as
-  ABC `read_lib`, NLDM timing as ABC `stime`, ADR-021).
+  than AND, genlib the other way) and sky130hd mapping: done as A3.4
+  (`claude/a3-4-sky130` 61f22dd, ADR-021).
+* Requests to B (from A3.4): model `wire_load` groups in `eda-liberty`
+  (eda-map has a workaround: `StaOptions::wire_load`).
 
 ## A1 — `eda-egraph` (done)
 
@@ -114,7 +115,7 @@ place_leaves}`) and the library above.
 For A3: `dch` (or `eda_egraph::to_choices`) produces choice classes; the
 choice invariant mappers may rely on is the one `Aig::check` verifies.
 
-## A3 — `eda-map` (done, except Liberty/sky130hd)
+## A3 — `eda-map` (done)
 
 All numbers on the 15 EPFL designs against ABC `ff1075f`, every result
 of ours CEC-proven (tables in `README.md`).
@@ -137,6 +138,18 @@ of ours CEC-proven (tables in `README.md`).
   118,668 / 1,384.7 against `&nf` 119,474 / 1,387.2; with `dch`
   114,817 / 1,097.5 against `&dch; &nf` 116,818 / 1,134.0.
 
-Open: the Liberty adapter and sky130hd need `eda-liberty` (track B).
+* **A3.4 Liberty libraries and sky130hd** (ADR-021):
+  `cell::from_liberty` derives the mapper library as ABC `read_lib`
+  (unit delays by default; `gain 250` = `read_lib -G 250`, 82 function
+  classes equal to ABC's `dump_genlib`); `cell::nldm_timing` equals ABC
+  `topo; stime` on our mapped BLIFs on all 15 designs (re-checked by the
+  coordinator). sky130_fd_sc_hd tt, EPFL, area µm² / NLDM delay ps:
+  default 345,643 / 142,240 against `&nf` 341,593 / 146,018;
+  `--supergates --relax 2` 325,846 / 135,709; `--dch` 325,705 / 114,911
+  against `&dch; &nf` 335,654 / 121,115. With the unit-delay library
+  ours is 0.4 % smaller but 8.7 % slower than `&nf`.
+
+Open: load-aware sizing and buffering, multi-output cells, wire-load
+models; the DoD flow Verilog → sky130hd needs `eda-frontend` (B2/B3).
 Of `dch`'s remaining time 56 % is the snapshots and 41 % the sweep,
 mostly SAT time on hard queries.

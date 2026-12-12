@@ -133,6 +133,8 @@ Every row names the module that implements it.
 | Supergates: level-wise tree compositions of cells, dominance by area and sorted pin delays within an NP class | bounded by `max_candidates`; `k!·2^k` per NP canonical form | `O(supergates)` | Mishchenko, Chatterjee, Brayton, Wang, Kam, Kravets, IWLS/ICCAD 2005; ABC `super` | `cell::supergate` |
 | Cell mapping on priority cuts: both phases, best-delay and best-area-flow implementations, delay round, area flow under required times, exact local area by reference counting, choices | `O(n·C·v)` per round for `v` variants per function (+ fanout-free cones in exact rounds) | `O(n·C)` cuts + `O(n)` per phase | ABC `&nf` (`giaNf.c`); Mishchenko et al. 2005, FPGA 2006; Chatterjee et al. ICCAD 2005 (choices) | `cell::mapper` |
 | Mapped network: AIG rebuild from cell expressions, mapped BLIF (`.gate`), netlist export | `O(cells + fanins)` | `O(cells + fanins)` | — | `cell::netlist` |
+| Liberty → mapper library: unit delays, or function classes with linear-model delays from NLDM at a reference slew and gain-based load; worst-case arc merging | `O(cells · (pins + arcs · table))` | `O(cells · tables)` | ABC `Abc_SclProduceGenlibStrSimple`, `Abc_SclDeriveGenlib`, `Scl_LibertyComputeWorstCase` | `cell::liberty` |
+| NLDM static timing: pin-cap and wire loads, slew/arrival propagation by unateness, bilinear tables | `O(cells + Σ fanins · arcs · log table)` | `O(cells)` | Liberty User Guide (NLDM); ABC `stime` (`sclSize.c`, `sclLoad.c`) | `cell::nldm` |
 
 ## eda-liberty
 
