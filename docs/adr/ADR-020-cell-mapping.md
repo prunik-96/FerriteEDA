@@ -95,7 +95,8 @@ must be proven equivalent to its input.
 fanout delays zero so that ABC's `print_stats` uses the same
 load-independent model; ABC `ff1075f`; every result CEC-proven by
 `eda_verify::cec` and by ABC `cec`; ABC's own evaluation of our BLIF
-reproduces our area and delay exactly). Totals over the 15 designs:
+reproduces our delay and, up to the buffers below, our area). Counting convention: our area is the area of the cells of the `CellNetlist`; the mapped BLIF adds a buffer for each output that is an input or repeats another output's driver (and a constant cell for constant outputs), so ABC's `print_stats` of our BLIF is larger by exactly those cells: on the 15 designs 124,482.0 instead of 124,459.5 (i2c +21.0, square +1.5; delay identical, all others equal).
+Totals over the 15 designs:
 
 | flow | area | delay |
 |---|---:|---:|

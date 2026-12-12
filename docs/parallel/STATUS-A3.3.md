@@ -119,7 +119,7 @@ designs with `tests/data/cells.genlib` (own library, 37 cells, fanout
 delays zero so that ABC's `print_stats` uses the load-independent model
 both mappers optimise). ABC `ff1075f`. Every result is CEC-proven by
 `eda_verify::cec` and by ABC (`read_blif` of our BLIF; `cec -n`), and
-ABC's `print_stats` of our BLIF reproduces our area and delay (differences
+ABC's `print_stats` of our BLIF reproduces our area and delay (coordinator's independent check: 124,482.0 / 1364.80, i.e. +21.0 on i2c and +1.5 on square from output buffers; differences
 only where outputs need buffers that the BLIF writer adds).
 
 Totals (area, delay = sum over the 15 designs):
