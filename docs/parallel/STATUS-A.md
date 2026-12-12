@@ -3,18 +3,18 @@
 * Branch: `claude/affectionate-allen-jp861e`
 * Plan: `docs/parallel-plan.md` §4
 * Finished milestones: chat 1 (stages 0–2); `docs/parallel-plan.md`
-  written; **A1 `eda-egraph`**; **A2 `eda-synth`**.
+  written; **A1 `eda-egraph`**; **A2 `eda-synth`**; **A3 `eda-map`**
+  (except the Liberty adapter and sky130hd, which wait for track B).
 * `eda-egraph` is now owned by track C (quality and speed,
   `docs/parallel-plan.md` §5); track A uses it only through its API.
 * **For track C: the NPN-4 library is published** —
   `eda_ir::npn::library()` / `class_of(f)` (details in the A2 section).
-* **A3 in progress, split between three agent sessions**
+* **A3 was split between three agent sessions**
   (`docs/parallel/A3-PLAN.md`): A3.1 `dch` speed
   (`claude/a3-1-dch-speed`), A3.2 priority cuts and LUT mapping
   (`claude/a3-2-lut-map`), A3.3 standard-cell mapping
-  (`claude/a3-3-cell-map`). Their status:
-  `docs/parallel/STATUS-A3.<n>.md` on each branch. The shared base of
-  `eda-map` (`MapError`, `class_order`, `class_lit`) is on this branch.
+  (`claude/a3-3-cell-map`); all three are merged into this branch. Their
+  logs: `docs/parallel/STATUS-A3.<n>.md`.
 * Requests to B: deliver `eda-liberty` exactly per `docs/parallel-plan.md`
   §2 at milestone B1, then mark "B1 ready" in `docs/parallel/STATUS-B.md`.
 
@@ -59,9 +59,10 @@ Passes (ABC names; `-l` turns level preservation off, as in ABC):
 * `rs -K -N` — window resubstitution with 0–3 new gates.
 * `fraig` — SAT sweeping (`eda_verify::fraig`).
 * `eg` — the e-graph pass (`eda_egraph::optimize`, track C's crate).
-* `dch` — structural choices for A3's mapper (snapshots: input, `resyn2`,
-  `resyn2` twice; FRAIG classes; acyclic `Aig::add_choice`). The only
-  pass that keeps choices; all others clear them.
+* `dch` — structural choices for A3's mapper (snapshots as ABC: input,
+  `rw; rf; b; rwz`, then `resyn2`; own equivalence sweep; choice graph
+  rebuilt in topological order, ADR-018). The only pass that keeps
+  choices; all others clear them.
 * Aliases `resyn`, `resyn2`, `resyn2rs`, `compress2rs` (ABC's text).
 
 **NPN-4 library for track C and others.** `eda_ir::npn::library()` /
@@ -85,9 +86,8 @@ spelled out; every result of ours CEC-proven; tables in `README.md`):
 | `resyn2rs` | **74,832** (6.94 s) | 74,845 (6.03 s) |
 | `compress2rs` | 74,838 (6.98 s) | **74,828** (6.14 s) |
 
-`dch` takes 28 s against ABC's 7 s (cycle checks of `Aig::add_choice`,
-twice per member: when added and again when compacting); first item of
-A3. The library has 1,684 structures (12,093 gates); minimum AND counts
+At the end of A2, `dch` took 28 s against ABC's 7 s; A3.1 brought it to
+6.9 s (below). The library has 1,684 structures (12,093 gates); minimum AND counts
 per class: 0: 2, 1: 1, 2: 2, 3: 7, 4: 9, 5: 24, 6: 30, 7: 61, 8: 45,
 9: 37, 10: 4.
 
@@ -103,3 +103,29 @@ place_leaves}`) and the library above.
 
 For A3: `dch` (or `eda_egraph::to_choices`) produces choice classes; the
 choice invariant mappers may rely on is the one `Aig::check` verifies.
+
+## A3 — `eda-map` (done, except Liberty/sky130hd)
+
+All numbers on the 15 EPFL designs against ABC `ff1075f`, every result
+of ours CEC-proven (tables in `README.md`).
+
+* **A3.1 `dch` speed** (ADR-018): 25.8 s → 6.9 s, ABC 6.9 s
+  (`multiplier` 2.3 s against 1.1–1.3 s); 16,040 classes / 16,562 members
+  (ABC 15,607 / 17,758). The choice graph is rebuilt in topological order
+  over representatives as ABC `Dch_DeriveChoiceAig`; `eda-ir` gained
+  `ChoiceScratch` and `Aig::in_choice_tfi_with`.
+* **A3.2 LUT mapping** (ADR-019): one choice-aware priority-cut engine
+  (`eda_map::cuts`) and `lut::map` as ABC `if`. LUT-6, ours vs ABC:
+  input 18,035 / 348 vs 19,708 / 348; `resyn2` 17,354 / 309 vs
+  18,447 / 313; `dch` 17,415 / 304 vs 18,809 / 304; `dch` + area mode
+  15,974 / 544 vs 18,477 / 676.
+* **A3.3 standard-cell mapping** (ADR-020): genlib library model,
+  Boolean matching of all pin permutations and phases, supergates,
+  `map_cells` as ABC `&nf`. Own 37-cell genlib, area / delay: default
+  124,460 / 1,364.8 (dominates `&nf -p` 126,314 / 1,364.8); `--relax 1.6`
+  118,668 / 1,384.7 against `&nf` 119,474 / 1,387.2; with `dch`
+  114,817 / 1,097.5 against `&dch; &nf` 116,818 / 1,134.0.
+
+Open: the Liberty adapter and sky130hd need `eda-liberty` (track B).
+Possible speed work: `rf` is about 15× slower than ABC `drf` on
+`multiplier`, and the snapshots are 70 % of `dch`'s time.

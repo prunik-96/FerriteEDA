@@ -245,12 +245,16 @@ Passes and scripts (total ANDs over the 15 designs, from 87 785):
 
 Times (4 vCPU Xeon 2.3 GHz): ours are the summed pass times, single-threaded
 except `eg`; ABC's are the 15 runs minus the same runs with only `read;
-strash` (0.46 s). `dch` (structural choices for mapping) takes 28 s on the
-15 designs against 7 s for ABC `dch`; its cycle checks are the next thing to
-speed up (A3). We have not yet analysed why `rw` saves more than ABC
-`rewrite`; the candidates are the library (up to 12 structures per class,
-including the size/depth Pareto front, all evaluated in place) and cuts of
-2–4 leaves. Pass algorithms and the deviations from ABC: ADR-017.
+strash` (0.46 s). `dch` (structural choices for mapping, ADR-018)
+takes 6.9 s on the 15 designs against 6.9 s for ABC `dch` (7.3 s with
+reading); `multiplier` 2.3 s against 1.1–1.3 s. It forms 16,040 classes
+with 16,562 members (ABC: 15,607 / 17,758) in 123,198 ANDs (ABC: 123,530);
+every result is CEC-proven and bit-identical across runs. 70 % of its time
+is the snapshot passes (`rw; rf; b; rwz`, then `resyn2`, as ABC). We have
+not yet analysed why `rw` saves more than ABC `rewrite`; the candidates
+are the library (up to 12 structures per class, including the size/depth
+Pareto front, all evaluated in place) and cuts of 2–4 leaves. Pass
+algorithms and the deviations from ABC: ADR-017.
 
 ### eda-map: LUT-6 mapping of the EPFL suite (`--example epfl_lut`)
 
@@ -320,47 +324,47 @@ Our `dch` then our mapper, vs ABC `dch; if -K 6`:
 
 | Design | ANDs | choices | LUTs | depth | ABC LUTs | ABC depth |
 |---|---:|---:|---:|---:|---:|---:|
-| adder | 1 400 | 127 | **254** | 51 | 273 | 51 |
-| arbiter | 11 897 | 18 | 2 722 | 18 | 2 722 | 18 |
-| bar | 8 504 | 3 747 | 512 | 4 | 512 | 4 |
-| cavlc | 1 396 | 332 | 117 | 4 | **116** | 4 |
-| ctrl | 252 | 63 | **28** | 2 | 29 | 2 |
+| adder | 1 282 | 130 | **254** | 51 | 273 | 51 |
+| arbiter | 11 891 | 15 | **2 720** | 18 | 2 722 | 18 |
+| bar | 5 205 | 602 | 512 | 4 | 512 | 4 |
+| cavlc | 1 164 | 171 | **113** | 4 | 116 | 4 |
+| ctrl | 263 | 55 | **28** | 2 | 29 | 2 |
 | dec | 304 | 0 | **272** | 2 | 287 | 2 |
-| i2c | 2 449 | 655 | **327** | 4 | 340 | **3** |
-| int2float | 454 | 91 | **44** | 3 | 47 | 3 |
-| max | 7 202 | 3 275 | **809** | 35 | 820 | **34** |
-| multiplier | 68 605 | 39 920 | **5 712** | 53 | 6 092 | 53 |
-| priority | 1 738 | 461 | **162** | **22** | 184 | 27 |
-| router | 542 | 64 | **53** | **5** | 92 | 6 |
-| sin | 14 706 | 7 193 | **1 430** | 35 | 1 481 | 35 |
-| square | 32 665 | 11 254 | **3 512** | 50 | 4 287 | 50 |
-| voter | 25 422 | 8 552 | **1 447** | 12 | 1 527 | 12 |
-| **total** | | | **17 401** | **300** | 18 809 | 304 |
+| i2c | 2 172 | 344 | **316** | 4 | 340 | **3** |
+| int2float | 449 | 65 | 47 | 3 | 47 | 3 |
+| max | 5 007 | 786 | **777** | 36 | 820 | **34** |
+| multiplier | 39 460 | 5 552 | **5 830** | 53 | 6 092 | 53 |
+| priority | 1 735 | 251 | **167** | **25** | 184 | 27 |
+| router | 515 | 32 | **52** | **5** | 92 | 6 |
+| sin | 9 437 | 1 200 | **1 404** | 35 | 1 481 | 35 |
+| square | 26 368 | 4 348 | **3 511** | 50 | 4 287 | 50 |
+| voter | 17 946 | 3 011 | **1 412** | 12 | 1 527 | 12 |
+| **total** | | | **17 415** | 304 | 18 809 | 304 |
 
-Our mapping time: 3.06 s.
+Our mapping time: 2.16 s.
 
 Our `dch` then our mapper with `area_only`, vs ABC `dch; if -K 6 -a`:
 
 | Design | ANDs | choices | LUTs | depth | ABC LUTs | ABC depth |
 |---|---:|---:|---:|---:|---:|---:|
-| adder | 1 400 | 127 | **192** | **64** | 252 | 124 |
-| arbiter | 11 897 | 18 | **2 594** | **19** | 2 599 | 20 |
-| bar | 8 504 | 3 747 | 512 | 4 | 512 | 4 |
-| cavlc | 1 396 | 332 | **113** | 7 | 117 | 7 |
-| ctrl | 252 | 63 | **28** | 2 | 29 | 2 |
+| adder | 1 282 | 130 | **192** | **64** | 252 | 124 |
+| arbiter | 11 891 | 15 | **2 592** | **19** | 2 599 | 20 |
+| bar | 5 205 | 602 | 512 | 4 | 512 | 4 |
+| cavlc | 1 164 | 171 | **110** | **6** | 117 | 7 |
+| ctrl | 263 | 55 | **28** | 2 | 29 | 2 |
 | dec | 304 | 0 | **272** | 2 | 287 | 2 |
-| i2c | 2 449 | 655 | 322 | **7** | **305** | 8 |
-| int2float | 454 | 91 | **41** | **4** | 45 | 5 |
-| max | 7 202 | 3 275 | **695** | 124 | 703 | **105** |
-| multiplier | 68 605 | 39 920 | **4 816** | **114** | 5 719 | 126 |
-| priority | 1 738 | 461 | **164** | **22** | 182 | 40 |
-| router | 542 | 64 | **47** | **8** | 77 | 15 |
-| sin | 14 706 | 7 193 | **1 295** | **68** | 1 436 | 75 |
-| square | 32 665 | 11 254 | **3 441** | **80** | 4 372 | 123 |
-| voter | 25 422 | 8 552 | **1 562** | **15** | 1 842 | 20 |
-| **total** | | | **16 094** | **540** | 18 477 | 676 |
+| i2c | 2 172 | 344 | 310 | **6** | **305** | 8 |
+| int2float | 449 | 65 | **43** | 5 | 45 | 5 |
+| max | 5 007 | 786 | **682** | 122 | 703 | **105** |
+| multiplier | 39 460 | 5 552 | **5 019** | **119** | 5 719 | 126 |
+| priority | 1 735 | 251 | **168** | **25** | 182 | 40 |
+| router | 515 | 32 | **46** | **10** | 77 | 15 |
+| sin | 9 437 | 1 200 | **1 281** | **66** | 1 436 | 75 |
+| square | 26 368 | 4 348 | **3 433** | **78** | 4 372 | 123 |
+| voter | 17 946 | 3 011 | **1 286** | **16** | 1 842 | 20 |
+| **total** | | | **15 974** | **544** | 18 477 | 676 |
 
-Our mapping time: 3.43 s.
+Our mapping time: 2.52 s.
 
 Mapping alone, on identical graphs (ABC `if -K 6` run on the graphs we
 mapped): inputs 19,569 / 348 against our 18,035 / 348 (−7.8 %); our
@@ -378,12 +382,10 @@ Where ABC is better, and why:
   is off by default.
 * after `resyn2`, `cavlc` (131 vs 121) and `i2c` (333 vs 322). These come
   from synthesis: on our graphs ABC maps 132 and 347.
-* after `dch`, the depth of `i2c` (4 vs 3) and `max` (35 vs 34). These
-  come from the choices our `dch` builds: ABC on our graph gets the same
-  depths, and more cuts do not help.
-* after `dch`, `router` (53 + 27 trivial outputs = 80 as ABC counts it,
-  against 75 for ABC on our graph without choices). Without the choices
-  we map it in 48 LUTs; here the choices mislead area recovery.
+* after `dch`, the depth of `i2c` (4 vs 3) and `max` (36 vs 34). These
+  come from the graph and choices our `dch` builds: ABC `if -K 6` on our
+  `dch` result without its choices gets 4 and 38, and ABC's own `dch`
+  on that result 3 and 32.
 
 ### eda-map: standard-cell mapping on the EPFL suite (`--example epfl_cell`)
 
@@ -439,8 +441,8 @@ phases, as `&nf` without `-p`; `--supergates`: default supergates,
 | ours, `--area` | 100,729.0 | 1942.40 | 1.7 s |
 | ABC `&dch; &nf` | 116,818.0 | 1134.00 | |
 | ABC `&dch; &nf -p` | 119,593.0 | 1095.10 | |
-| ours, `--dch` | 118,639.0 | 1162.80 | 2.5 s |
-| ours, `--dch --supergates` | 119,176.5 | 1073.70 | 7.4 s |
+| ours, `--dch` | 114,816.5 | 1097.50 | 2.3 s |
+| ours, `--dch --supergates` | 113,904.5 | 944.00 | 7.7 s |
 
 Against the goal "not worse than `&nf` in total area and delay": the
 default dominates `&nf -p` (the same set of matches) and is 1.6 % faster
@@ -450,7 +452,8 @@ is below `&nf` in both, and with supergates far below (`--supergates
 --relax 5`: −3.3 % area, −8.9 % delay). Area-only mapping is below
 `amap` in both. Most of the default's remaining area gap is `multiplier`.
 The `--dch` rows compare flows (our `dch` and ABC's `&dch` build
-different choice networks), not mappers. Mapping time: 0.44 s for
+different choice networks), not mappers: with choices ours is below
+`&dch; &nf` in both (−1.7 % area, −3.2 % delay). Mapping time: 0.44 s for
 `multiplier` (27k ANDs), 1.3 s for all 15 designs (`cargo bench -p eda-map`:
 `map_multiplier` 436 ms, `map_sin` 123 ms, `matcher_cells` 12 ms,
 `supergates` 35 ms).

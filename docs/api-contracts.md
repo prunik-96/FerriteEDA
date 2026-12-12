@@ -185,7 +185,13 @@ pub struct Refactor; pub fn refactor(aig: &mut Aig, k: usize, keep_levels: bool,
 pub struct Resub;    pub fn resub(aig: &mut Aig, k: usize, n: usize, keep_levels: bool, ctx: &PassCtx) -> Result<ResubStats, SynthError>;
 pub struct Fraig;    pub struct Egraph;
 pub struct Dch;      pub fn dch(aig: &mut Aig, conflicts: u64, ctx: &PassCtx) -> Result<DchStats, SynthError>;   // keeps choices
-pub struct DchStats { pub union_ands: usize, pub classes: usize, pub choices: usize, pub rejected: usize }
+pub struct DchOptions { pub conflicts: u64 /*1000*/, pub scripts: Vec<String> /*SNAPSHOT_SCRIPTS*/, pub sim_words: usize /*8*/ }
+pub fn dch_with(aig: &mut Aig, opts: &DchOptions, ctx: &PassCtx) -> Result<(DchStats, DchProfile), SynthError>;
+pub fn dch_profiled(aig: &mut Aig, conflicts: u64, ctx: &PassCtx) -> Result<(DchStats, DchProfile), SynthError>;
+pub const SNAPSHOT_SCRIPTS: [&str; 2] = ["rw; rf; b; rwz", "resyn2"];
+pub struct DchStats { pub union_ands: usize, pub classes: usize, pub choices: usize, pub rejected: usize, pub sweep: SweepStats }
+pub struct DchProfile { pub snapshot1, snapshot2, union, sweep, choices, compact: Duration }
+pub struct dch::SweepStats { initial_classes, sat_calls, proved, structural, disproved, undecided, recycles, cut_proved }
 
 // Exact synthesis (≤ 6 inputs):
 pub struct SmallAig { pub inputs: u8, pub ands: Vec<[u8; 2]>, pub output: u8 }   // num_ands(), depth(), truth()
@@ -200,15 +206,23 @@ pub fn exact_aig(tt: u64, inputs: usize, opts: &ExactOptions) -> Result<Option<E
 Structure { ands, output } (num_ands, depth, truth, build,
 build_transformed), NpnClass { function, min_ands, proven, structures },
 library(), class_of}`; `canonicalize_with_transform` is now `O(1)`.
+Added for `dch` (A3.1, ADR-018): `ChoiceScratch` (reusable epoch-stamped
+marks; `Clone` gives empty marks) and
+`Aig::in_choice_tfi_with(target, from, &mut ChoiceScratch) -> bool`.
+
+`dch`'s result is rebuilt in topological order over class
+representatives (ABC `Dch_DeriveChoiceAig`): every fanin of every node is
+a class representative or outside any class, and every member is
+mapper-distinct. Mappers rely only on the invariant `Aig::check` verifies.
 
 Differences from the plan below: `PassCtx` owns its `PhaseStats` (no
 lifetime); options travel in `PassOptions` per `Step` (ABC flags) instead
 of per-pass structs, so one `PassId` covers `rw`/`rwz` etc.; `run` returns
 `()` and `run_pass` builds the report; `parse_script` returns steps and
-`resyn2()`/`compress2rs()` are script aliases; `Dch` has a conflict
-limit only (snapshots are fixed to ABC's); `SopBalance`,
-`ExactSynthesis` (as a pass), `MigAlgebra` and `Retime` are not provided
-yet (ADR-017).
+`resyn2()`/`compress2rs()` are script aliases; the `Dch` pass has a
+conflict limit only (snapshots fixed to ABC's), `dch_with` takes
+`DchOptions`; `SopBalance`, `ExactSynthesis` (as a pass), `MigAlgebra`
+and `Retime` are not provided yet (ADR-017).
 
 Plan:
 

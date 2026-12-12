@@ -23,7 +23,7 @@ Every row names the module that implements it.
 |---|---|---|---|---|
 | Structural hashing with canonical fanin order | `O(1)` expected per `and` | ≈ 45 B/node SoA + ≈ 16–24 B/node hash entry | Kuehlmann & Krohm, DAC 1997; ABC `Aig_And` | `aig` |
 | Two-level AND minimisation (contradiction, idempotence, subsumption, resolution, substitution) | `O(1)` per `and` | — | Brummayer & Biere, MEMICS 2006 | `aig` |
-| Choice classes (union of functionally equal nodes); cycle check with fanins followed through classes, both directions | `O(choice-closed fanin cones)` per `add_choice` | 2 × `u32` per node | Chatterjee, Mishchenko, Brayton et al., ICCAD 2005; ABC `Dch_ObjCheckTfi` | `aig` |
+| Choice classes (union of functionally equal nodes); cycle check with fanins followed through classes (second direction skipped for unreferenced members), epoch-stamped reusable marks; compaction carries classes unchecked when it only renumbers | `O(choice-closed fanin cone)` per `add_choice`; `O(n)` per `compact`/`check` | 2 × `u32` per node + marks | Chatterjee, Mishchenko, Brayton et al., ICCAD 2005; ABC `Dch_ObjCheckTfi`, `Dch_DeriveChoiceAig` | `aig` |
 | Acyclicity with each choice class as one node (in `check`) | `O(n)` iterative DFS | `O(n)` | — | `aig` |
 | Fanout lists (intrusive doubly linked per edge) | `O(1)` insert/remove | 3 × `u32` per edge | ABC `Aig_ObjAddFanout` | `aig` |
 | `replace(old, new)` with in-place rehash and cascading merges | `O(Σ fanouts of replaced nodes + level propagation)` | `O(changed)` worklist | ABC `Aig_ObjReplace` | `aig` |
@@ -91,7 +91,7 @@ Every row names the module that implements it.
 | Algebraic factoring (GFACTOR, quick divisor, literal factoring) | polynomial in cubes × literals | `O(cubes)` | Brayton, IBM J. R&D 1987; ABC `Dec_Factor` | `sop` |
 | Window resubstitution: divisors outside the MFFC + closed fanouts (≤ 150), 0–3-gate forms from unate divisors and unate pairs | `O(D · W + U² · W)` per node, pairs capped at 500 | `O(D · W)` | Mishchenko, Brayton, IWLS 2006; ABC `Abc_NtkResubstitute` (`abcResub.c`) | `resub` |
 | SAT-based exact synthesis of minimum AIGs (≤ 6 inputs): SSV encoding, all-used/colex/no-reapplication/symmetric-input breaking, optional depth bound (order-encoded levels), solution enumeration | `O(k · (m+k)² · 2^m)` clauses per size; SAT exponential worst case | as clauses | Kojevnikov, Kulikov, Yaroslavtsev, SAT 2009; Haaswijk, Soeken, Mishchenko, De Micheli, IEEE TCAD 2020 | `exact` |
-| Structural choices: snapshots (input, `resyn2`, `resyn2` twice), union over shared CIs, FRAIG equivalence classes, acyclic choice classes | 2 × `resyn2` + FRAIG of ~3n nodes + `O(cone)` per member | `O(n)` | Chatterjee, Mishchenko, Brayton, Wang, Kam, ICCAD 2005; ABC `Dch_ComputeChoices` | `dch` |
+| Structural choices: snapshots (input, `rw; rf; b; rwz`, `resyn2` of that), union over shared CIs, equivalence sweep (simulation, truth tables over a common ≤ 10-leaf cut, SAT with solver recycling), choice graph rebuilt in topological order over class representatives | snapshot scripts + sweep of ~3n nodes + `O(cone)` per member | `O(n)` | Chatterjee, Mishchenko, Brayton, Wang, Kam, ICCAD 2005; ABC `Dar_NewChoiceSynthesis`, `Dch_ComputeChoices`, `Dch_DeriveChoiceAig` | `dch` |
 | Script parsing (ABC syntax, flag toggles, aliases, byte-offset errors) | `O(script)` | `O(steps)` | ABC command syntax | `script` |
 | Per-pass check: random simulation of all sinks; SAT CEC with latch controls folded in | `O(n · w)`; CEC as `eda-verify` | `O(sinks · w)` | — | `verify` |
 

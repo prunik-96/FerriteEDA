@@ -22,14 +22,14 @@ Cargo.toml  Cargo.lock  rust-toolchain.toml  rustfmt.toml  clippy.toml  deny.tom
 LICENSE-APACHE  LICENSE-MIT  README.md  HANDOFF.md
 .github/workflows/ci.yml        ci/bench-compare.sh
 supply-chain/{config.toml,audits.toml,imports.lock}      # cargo-vet
-docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-017,ADR-019,ADR-020}
-docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3}.md
+docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-020}
+docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.1,HANDOFF-A3.1,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3}.md
 fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse,genlib}.rs}
 crates/eda-core/src/{lib,arena,bitset,diag,hash,index,intern,par,rng,telemetry,units}.rs
 crates/eda-query/src/lib.rs   tests/incremental_props.rs
-crates/eda-ir/src/{lib,lit,aig,builder,analysis,cuts,npn,tt,sim,power,netlist,error}.rs
+crates/eda-ir/src/{lib,lit,aig,builder,analysis,cuts,npn,tt,sim,power,netlist,error}.rs  src/aig/choice.rs
 crates/eda-ir/src/io/{mod,aiger,blif,dot}.rs
-crates/eda-ir/tests/{arithmetic,cuts_npn,structural}.rs tests/common/mod.rs
+crates/eda-ir/tests/{arithmetic,choices,cuts_npn,structural}.rs tests/common/mod.rs
 crates/eda-ir/benches/aig.rs  examples/abc_compare.rs
 crates/eda-sat/src/{lib,types,clause,heap,restart,proof,dimacs,drat,generate,solver,inprocess,backend}.rs
 crates/eda-sat/src/bin/eda-sat.rs  tests/solver.rs  benches/sat.rs
@@ -37,8 +37,8 @@ crates/eda-verify/src/{lib,encode,miter,cec,mc,pdr,sec,trace,cdc,mutate}.rs
 crates/eda-verify/tests/{cec_epfl,model_checking}.rs  tests/data/epfl/*.aig (15 + LICENSE)
 crates/eda-verify/benches/verify.rs  examples/epfl_cec.rs
 crates/eda-egraph/src/{lib,lang,rules,tt,window,extract,cost}.rs
-crates/eda-synth/src/{lib,script,verify,balance,dag,rewrite,refactor,sop,resub,fraig,egraph,dch,exact}.rs
-crates/eda-synth/examples/{epfl_synth,gen_npn4}.rs  tests/synth.rs  crates/eda-ir/src/npn/library.rs
+crates/eda-synth/src/{lib,script,verify,balance,dag,rewrite,refactor,sop,resub,fraig,egraph,dch,exact}.rs  src/dch/sweep.rs
+crates/eda-synth/examples/{epfl_synth,epfl_dch,gen_npn4}.rs  tests/synth.rs  crates/eda-ir/src/npn/library.rs
 crates/eda-map/src/{lib,error,order,cuts,lut}.rs  src/lut/network.rs
 crates/eda-map/src/cell/{mod,library,expr,genlib,gate,matching,supergate,mapper,netlist}.rs
 crates/eda-map/tests/{lut_props,lut_epfl,cell_genlib,cell_match,cell_supergate,cell_map}.rs  tests/data/cells.genlib
@@ -92,12 +92,14 @@ impl Aig {
   fanouts, fanout_count, input(i), inputs, input_index, latch_index, output(i), outputs, latch(i), latches,
   clock_domains, bad, constraints, justice, fairness, and_nodes, live_nodes, for_each_sink, stats, check_lit,
   and(a,b)->AigLit /*strash*/, find_and, add_choice(repr, alt)->Result, is_choice_repr, choice_repr, choices(repr),
-  num_choices, clear_choices, in_tfi, in_choice_tfi, replace(old, new)->Result, remove_dangling()->usize, compact()->Remap,
+  num_choices, clear_choices, in_tfi, in_choice_tfi, in_choice_tfi_with(target, from, &mut ChoiceScratch)->bool,
+  replace(old, new)->Result, remove_dangling()->usize, compact()->Remap,
   dfs_from_sinks(with_choices), dfs_post_order(roots), lower_latch_controls(allow_async)->Result, check()->Result
 }
 impl Aig /* builder */ { or, xor, xnor, mux, maj, and_n, or_n, xor_n, half_adder, full_adder, ripple_adder(a,b,cin),
   kogge_stone_adder(a,b,cin), subtract, equal, less_than(a,b,signed), array_multiplier, add_word_input(name,n), add_word_output(name,bits) }
 pub struct Remap;  // node(n)->Option<AigLit>, lit(l)->Option<AigLit>
+pub struct ChoiceScratch;  // reusable epoch-stamped marks: new(); Clone gives empty marks
 pub mod analysis { topo_order, levels, reverse_levels, depth, enum DelayModel{Unit, Weights(Vec<f64>)}, analyze_timing(aig,&model,period)->Timing
   (slack, max_arrival, worst_slack, endpoints), critical_path(aig,&t)->Option<Path>, k_worst_paths(aig,&t,&model,k)->Vec<Path>, mffc(aig, root)->Mffc }
 pub mod cuts { CutParams{max_leaves:6, max_cuts:8, truth:true, priority:CutPriority::Depth}, enumerate_cuts(aig,&p)->CutSet, CutSet::cuts(n)->&[Cut],
@@ -179,7 +181,12 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 * **Ownership.** All graph data in SoA `Vec`s owned by `Aig`; indices are
   never reused except through `compact()`, which returns `Remap`
   (old → new literal, `None` if removed). Choice members carry virtual
-  references (ADR-005).
+  references (ADR-005). Choice classes: `add_choice` keeps the class
+  graph acyclic (one search per member when the member has no
+  references, two otherwise); `compact` carries classes over unchecked
+  when it only renumbers, and re-adds them with checks otherwise;
+  `remove_dangling` drops a class whose nodes are all unreferenced
+  (ADR-018).
 * **Sequential semantics.** Latches update on their domain's edge; enable
   and sync/async reset are attributes; `lower_latch_controls(true)` turns
   them into plain next-state logic (async reset sampled at the edge).
@@ -239,6 +246,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 015 | Determinism: Fx hashing, seeded `DetRng` streams via `fork`, fixed-chunk reductions |
 | 016 | `eda-egraph`: egg (deterministic), truth-table analysis + functional merging, windows with shared signals, candidates ranked by exact cost models, verified splicing |
 | 017 | `eda-synth`: append-only `PassId` registry, ABC script syntax and aliases, every pass checked (simulation or SAT CEC), required-level depth preservation, DAG-aware in-place gain, NPN-4 library from own SAT exact synthesis |
+| 018 | dch: choice graph rebuilt in topological order over representatives (one cycle-check direction), epoch-stamped marks, unchecked class transfer in compact, own equivalence sweep with cut-based proofs; ABC's snapshots |
 | 019 | `eda-map`: one priority-cut engine with choices ranked by the mapper (`CutRanking`), flat recycled arena; LUT flow = ABC `if` (delay, preprocessing, area flow, exact area under required times) plus a portfolio branch; complemented outputs materialised |
 | 020 | `eda-map` cell mapping: genlib library model (load-independent pin delays), `&nf`-style Boolean matching of all pin permutations and phases with phase-aware dominance, supergates, ABC `&nf` flow (D/A per phase, area flow, exact area) on the shared cut engine, mapped BLIF for ABC cross-checks |
 
@@ -262,7 +270,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **284 tests pass** (unit, integration,
+* `cargo test --workspace`: **291 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -336,16 +344,17 @@ Order and mandatory interfaces:
    SAT don't-cares (`eda_sat::SatBackend`), `fraig` (`eda_verify::fraig`),
    `dch` (choices), exact synthesis, MIG algebra, retiming; scripts
    `resyn2`, `compress2rs`; every pass CEC-checked in tests.
-5. **`eda-map`** — **in progress** (track A, milestone A3, three agents:
-   `docs/parallel/A3-PLAN.md`). Done: the shared base (`class_order`,
-   `class_lit`) and LUT mapping (A3.2: choice-aware priority cuts,
-   `lut::map` as ABC `if`; EPFL 18,035 LUTs against ABC `if -K 6`
-   19,708 at equal depth; API in `docs/api-contracts.md`, ADR-019) and
-   standard-cell mapping on genlib libraries (A3.3: matching, supergates,
-   `map_cells`; ADR-020; own 37-cell library: area/delay 124,460 /
-   1,364.8 against ABC `&nf` 119,474 / 1,387.2, and 118,668 / 1,384.7
-   with 1.6 % delay relaxation). In progress: `dch` speed (A3.1). Next:
-   the Liberty adapter and sky130hd once `eda-liberty` (track B) exists.
+5. **`eda-map`** — **done except Liberty/sky130hd** (track A, milestone
+   A3, three agents: `docs/parallel/A3-PLAN.md`). The shared base
+   (`class_order`, `class_lit`); LUT mapping (A3.2: choice-aware priority
+   cuts, `lut::map` as ABC `if`; EPFL 18,035 LUTs against ABC `if -K 6`
+   19,708 at equal depth; ADR-019); standard-cell mapping on genlib
+   libraries (A3.3: matching, supergates, `map_cells`; ADR-020; own
+   37-cell library: area/delay 124,460 / 1,364.8 against ABC `&nf`
+   119,474 / 1,387.2, and 118,668 / 1,384.7 with 1.6 % delay
+   relaxation); `dch` at ABC speed (A3.1: 6.9 s, ADR-018). API in
+   `docs/api-contracts.md`. Next: the Liberty adapter and sky130hd once
+   `eda-liberty` (track B) exists.
    Original brief: priority-cut LUT and standard-cell mapping with
    choices, area recovery; sky130hd via `eda-liberty`.
 6. DoD: Verilog → sky130hd netlist with proven equivalence; EPFL AND
