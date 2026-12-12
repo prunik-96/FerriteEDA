@@ -1,0 +1,30 @@
+[package]
+name = "eda-egraph"
+description = "FerriteEDA equality saturation on AIG windows: egg e-graphs with a truth-table analysis, Boolean and majority rule sets, depth/area extraction, rewriting and choice generation, every window checked for equivalence."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+eda-core.workspace = true
+eda-ir.workspace = true
+eda-verify.workspace = true
+egg.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "egraph"
+harness = false
+
+[lints]
+workspace = true

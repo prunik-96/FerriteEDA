@@ -1,0 +1,21 @@
+[package]
+name = "eda-query"
+description = "FerriteEDA incremental query engine: revisions, dependency tracking, memoization with early cutoff, cycle detection and cancellation (salsa / rust-analyzer model)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+eda-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

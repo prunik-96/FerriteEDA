@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 49fadcec1f8cdf2b6083bf1ce5e23366248563ec4a569a9afec0e6b281ea52fb # shrinks to seed = 12217993408671680973, inputs = 4, gates = 27, outputs = 1
+cc e848b12e1bc4100838de37c27edf290c60cc4b33dd7c365a6e257820883c6704 # shrinks to seed = 9407374266252107657, inputs = 7, gates = 35, outputs = 1, pass = Fraig, keep_levels = false, zero_cost = false, cut_size = None
