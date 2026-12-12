@@ -34,7 +34,9 @@ pub const MAX_EXPANSION_DEPTH: usize = 256;
 pub const MAX_INCLUDE_DEPTH: usize = 32;
 /// Maximum number of tokens produced for one file (all includes and
 /// expansions together).
-pub const MAX_TOKENS: usize = 1 << 25;
+pub const MAX_TOKENS: usize = 1 << 22;
+/// Maximum number of macro expansions in one file.
+pub const MAX_EXPANSIONS: usize = 1 << 20;
 
 /// Resolves `` `include `` names to source files.
 pub trait IncludeResolver {
@@ -742,8 +744,18 @@ impl<'a> Preprocessor<'a> {
                 return;
             }
         }
-        if self.out.len() >= MAX_TOKENS {
-            self.emit(tok);
+        if self.overflow {
+            return;
+        }
+        if self.out.len() >= MAX_TOKENS || self.expansions.len() >= MAX_EXPANSIONS {
+            self.overflow = true;
+            self.error(
+                code::PP_LIMIT,
+                &tok,
+                format!(
+                    "macro expansion limit reached ({MAX_EXPANSIONS} expansions or {MAX_TOKENS} tokens)"
+                ),
+            );
             return;
         }
         let mut call_end = tok.span;

@@ -69,6 +69,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "eda-frontend"
+version = "0.1.0"
+dependencies = [
+ "eda-core",
+ "eda-query",
+ "thiserror",
+]
+
+[[package]]
 name = "eda-ir"
 version = "0.1.0"
 dependencies = [
@@ -140,6 +149,7 @@ name = "ferrite-fuzz"
 version = "0.0.0"
 dependencies = [
  "eda-core",
+ "eda-frontend",
  "eda-ir",
  "eda-liberty",
  "eda-map",

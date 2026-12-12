@@ -3,37 +3,96 @@
 * **Branches:** B1 `claude/b1-liberty` (from `claude/affectionate-allen-jp861e` @ `43ee7d2`);
   B2 `claude/b2-verilog` (from `claude/affectionate-allen-jp861e` @ `3c65678`).
 * **Milestones:** B0 done (this file). **B1 ready** (`eda-liberty`).
-  **B2 in progress** (`eda-frontend` core: preprocessor, lexer, parser, AST).
+  **B2 ready** (`eda-frontend` core: preprocessor, lexer, parser, AST). Next: B3
+  (elaboration) after the coordinator's go.
 
-## B2 — `eda-frontend` core: plan
+## B2 — `eda-frontend` core: B2 ready
 
 Crate `crates/eda-frontend` (deps: eda-core, eda-query, thiserror; dev:
-proptest, criterion; no new third-party dependency). Decisions go to
-ADR-031. Steps:
+proptest, criterion — no new third-party dependency). Decisions:
+`docs/adr/ADR-031-verilog-frontend.md`. Texts for README/HANDOFF/
+algorithms/api-contracts/adr-README/CI: `docs/parallel/HANDOFF-B.md`,
+part B2. B3 (elaboration, `read_verilog`, `Design`) not started.
 
-1. **Lexer** (IEEE 1364-2005 §3, IEEE 1800-2017 §5): all Verilog-2005
-   tokens, sized/based numbers with x/z/?/`_`, reals, strings, escaped
-   and system identifiers, `(* *)`, comments, directives; SV keywords of
-   the subset below. Byte-table driven, never panics.
-2. **Preprocessor** (1364-2005 §19, 1800-2017 §22) on the token stream:
-   `` `define`` with (default) arguments, `` `` `` pasting, `` `undef``,
-   `` `ifdef/`ifndef/`elsif/`else/`endif``, `` `include`` (include dirs,
-   depth limit), `` `timescale``/`` `default_nettype``/`` `resetall``/
-   `` `celldefine``/`` `line``…; every token keeps its physical span
-   (macro body or file) and its call-site span, plus an expansion record.
-3. **Parser → AST**: flat arenas with `u32` ids (`ExprId`, `StmtId`,
-   `ItemId`, …), explicit-stack expression parser (precedence climbing,
-   1364-2005 Table 5-4) and explicit-stack statement / generate-item
-   parsers, so no input nesting can overflow the stack. Error recovery at
-   statement and module-item level.
-4. **Query**: `ParseFile` as an `eda_query` query over `SourceText`
-   inputs (includes resolved through inputs), with a `Workspace` driver.
-5. **Tests**: per-construct unit tests, error/recovery tests with spans,
-   preprocessor tests, expression print/re-parse proptest, 100k-deep
-   nesting, checked-in corpus (own designs + picorv32 excerpt, ISC),
-   fuzz target `verilog`, criterion bench on picorv32.
-6. **Done when**: picorv32 and yosys `tests/simple` parse without errors
-   (exceptions listed with reasons).
+### Public API (additive to `docs/parallel-plan.md` §2, which B3 completes)
+
+```rust
+pub struct PreprocessOptions { pub defines: Vec<(String, String)>, pub include_dirs: Vec<PathBuf>, pub language: Option<Language> }
+pub fn parse_text(sources: &mut SourceMap, name: &str, text: &str, opts: &PreprocessOptions) -> (SourceUnit, Diagnostics);
+pub fn parse_file(sources: &mut SourceMap, path: &Path, opts: &PreprocessOptions) -> (Option<SourceUnit>, Diagnostics);
+pub fn parse_source(file: FileId, name: &str, text: &str, opts: &PreprocessOptions, resolver: &mut dyn IncludeResolver) -> ParsedFile;
+pub trait IncludeResolver { fn resolve(&mut self, name: &str, from: FileId) -> Option<(FileId, Arc<str>)>; }   // NoIncludes, FsIncludeResolver
+pub struct ParsedFile { pub unit: SourceUnit, pub diagnostics: Vec<Diagnostic>, pub expansions: Vec<Expansion>, pub includes: Vec<FileId>, pub missing_includes: Vec<(String, FileId)> }
+pub struct Workspace;   // new, set_options, set_file(path, text) -> FileId, load, file_id, parse(FileId) -> Result<Arc<ParsedFile>, FrontendError>, sources, stats
+// eda_query: inputs SourceText, Options, IncludeLookup; query ParseFile (FileId -> Arc<ParsedFile>)
+pub mod ast;    // SourceUnit { ast: Ast, items, file, language }; Ast = 18 IndexVec arenas (ExprId, StmtId, ItemId, ModuleId, TypeId, ...), List<T> pools
+pub mod print;  // expr_to_string(ast, e): fully parenthesised Verilog
+pub mod diag;   // codes V0001 … V0401
+pub mod token;  // Language, Kw, P, Token { kind, text, span, site, expansion, flags }, TokenKind
+pub struct Expansion { name, call_site, definition, parent }; pub struct DirectiveState { default_nettype, timescale, celldefine, unconnected_drive };
+pub enum FrontendError { Io { path, source }, Query(QueryError) }
+```
+
+Full AST listing: HANDOFF-B part B2, §3 block.
+
+### Tests and numbers
+
+* `cargo test -p eda-frontend`: **48 tests** (5 unit, 17 constructs,
+  8 preprocessor, 7 errors/recovery, 5 property/deep-nesting, 3 query,
+  2 corpus, 1 doctest), all pass; workspace **372**. `ci/local.sh`: all
+  gates pass (fmt, clippy, test, doc, MSRV 1.88, deny, vet, fuzz build).
+* Constructs: ANSI/non-ANSI modules, header and body parameters, nets
+  (all 12 net types, delays, strengths), variables, `assign`, `always`
+  with edge/`@*`/`@(*)`/comma event lists, `initial`, functions/tasks
+  (both port styles, `automatic`, `return`), generate (`for`/`if`/`case`,
+  named blocks, with and without `generate`), module instances (named,
+  ordered, implicit `.a`, `.*`, empty, `#(…)`/`#5`, arrays), gate and
+  switch primitives, all statements, full expression grammar with
+  precedence checked, SV subset (`logic`, `bit/byte/int/shortint/longint`,
+  `always_ff/comb/latch`, `typedef enum`, packed multi-dim arrays, `'0/'1`,
+  casts, `++`/`+=`, `unique/priority`, end labels), attributes, directives.
+* Proptest: 512 random expression trees printed with minimal
+  parentheses re-parse to the same tree (and print∘parse is a fixpoint);
+  512 random token soups never panic, spans stay in the file.
+* Deep nesting (100 000 levels): parentheses, unary chain, concatenation,
+  conditional chain, `begin`/`end`, `if`/`else` chain, generate blocks,
+  `` `ifdef `` — parse on the 2 MiB test stack; AST clone/compare/drop and
+  printing are iterative.
+* Error tests: exact code and span for several errors in one file with
+  recovery; missing `end`/`endcase`/`endgenerate`/`endmodule` (secondary
+  label at the opener); end labels; lexical errors; unsupported SV
+  constructs; error cap; every 7th prefix of a corpus file and four
+  garblings never panic and keep spans in range. A local mutation stress
+  run (48,000 mutated corpus inputs × both languages, hang watchdog)
+  found one infinite loop (`module end`), fixed with a regression input.
+* Fuzz target `verilog` (`fuzz/fuzz_targets/verilog.rs`): build-checked
+  (no nightly/cargo-fuzz in this container, so not run).
+* **Parse time, picorv32.v (94.7 KB, 3,049 lines, 8 modules):
+  2.24 ms** (criterion `parse/picorv32_full`, release, 4 vCPU Xeon
+  2.3 GHz; reproduce: `PICORV32_V=<path> cargo bench -p eda-frontend
+  --bench frontend`). Checked-in excerpt (396 lines): 0.25 ms.
+
+### Corpus results
+
+| Corpus | Files | Parse with 0 errors | Notes |
+|---|---|---|---|
+| picorv32 `ef203c2b` (`picorv32.v`, `testbench*.v`) | 4 | **4** | also with each of `FORMAL`, `RISCV_FORMAL`, `RISCV_FORMAL_ALTOPS`, `DEBUG`, `DEBUGNETS`, `DEBUGREGS`, `DEBUGASM`, `PICORV32_REGS` defined |
+| yosys `tests/simple` (`*.v`, `*.sv`; `.DISABLED`, `.py` and `xfirrtl` excluded) | 102 | **102** | `specify.v`: 3 warnings (specify blocks skipped); no other warnings |
+| checked-in `tests/data` | 5 | 5 | `legacy.v`: 2 intended warnings (UDP, specify) |
+
+No exceptions. Reproduce: `PICORV32_DIR=<picorv32> YOSYS_SIMPLE_DIR=<yosys>/tests/simple
+cargo test -p eda-frontend --test corpus`, or
+`cargo run --release -p eda-frontend --example parse_corpus -- <files>`.
+
+### Requests to A
+
+* None blocking. Merge texts are in HANDOFF-B part B2 (README row and
+  bench section, HANDOFF §2–§7, algorithms.md, api-contracts.md,
+  adr/README.md, ci.yml fuzz matrix `verilog`).
+* Note for `eda_core::diag` (no change needed): `SourceMap` is
+  append-only, so `Workspace` gives a changed file a new `FileId`. An
+  in-place `SourceMap::replace_file(FileId, text)` would let edited files
+  keep their id; not needed for B2/B3.
 
 ## B1 — `eda-liberty`: B1 ready
 

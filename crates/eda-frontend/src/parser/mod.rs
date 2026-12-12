@@ -281,26 +281,22 @@ impl<'a> Parser<'a> {
 
     // ------------------------------------------------------------ recovery
 
-    /// Skips to just after the next `;` at bracket depth 0, or to (not
-    /// past) a token in `stop` at depth 0. Always consumes at least one
-    /// token unless at a stop token or end of file.
+    /// Skips to just after the next `;`, or to (not past) a token in
+    /// `stop`. Bracket depth is ignored: a missing `)` must not swallow the
+    /// rest of the file, and `;` and the stop keywords never occur inside
+    /// brackets except in `for` headers. Consumes at least one token
+    /// unless at a block end or end of file.
     pub(crate) fn recover(&mut self, stop: fn(&Token) -> bool) {
-        let mut depth = 0u32;
         let start = self.pos;
         loop {
             let t = *self.peek();
             match t.kind {
                 TokenKind::Eof => return,
-                TokenKind::P(P::Semi) if depth == 0 => {
+                TokenKind::P(P::Semi) => {
                     self.bump();
                     return;
                 }
-                TokenKind::P(P::LParen | P::LBracket | P::LBrace | P::AttrOpen) => depth += 1,
-                TokenKind::P(P::RParen | P::RBracket | P::RBrace | P::AttrClose) => {
-                    depth = depth.saturating_sub(1);
-                }
-                _ if depth == 0 && stop(&t) && self.pos > start => return,
-                _ if depth == 0 && stop(&t) && is_block_end(&t) => return,
+                _ if stop(&t) && (self.pos > start || is_block_end(&t)) => return,
                 _ => {}
             }
             self.bump();

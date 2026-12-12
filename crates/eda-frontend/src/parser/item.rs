@@ -389,10 +389,14 @@ impl Parser<'_> {
             }
             Err(Recover) => {
                 self.recover(item_stop);
-                if self.pos == before && !is_block_end(self.peek()) {
+                let in_container = matches!(frames.last(), Some(IFrame::Container { .. }) | None);
+                // A container must consume a stray block end itself (its own
+                // closer and enclosing closers are handled before this point);
+                // a single-item frame leaves it to its container.
+                if self.pos == before && (in_container || !is_block_end(self.peek())) {
                     self.bump();
                 }
-                if matches!(frames.last(), Some(IFrame::Container { .. }) | None) {
+                if in_container {
                     None
                 } else {
                     let span = self.prev();

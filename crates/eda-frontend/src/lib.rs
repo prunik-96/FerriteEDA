@@ -53,7 +53,7 @@ pub use ast::SourceUnit;
 pub use parser::MAX_ERRORS;
 pub use preproc::{
     DefaultNettype, DirectiveState, Expansion, IncludeResolver, MAX_EXPANSION_DEPTH,
-    MAX_INCLUDE_DEPTH, MAX_TOKENS, NoIncludes,
+    MAX_EXPANSIONS, MAX_INCLUDE_DEPTH, MAX_TOKENS, NoIncludes,
 };
 pub use query::{IncludeLookup, Options, ParseFile, SourceInput, SourceText, Workspace};
 pub use token::{Language, Token, TokenKind};
