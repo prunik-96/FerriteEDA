@@ -146,11 +146,29 @@ Per-design gaps where ABC is better:
   18,035: `multiplier` 5,904 vs 5,624, `square` 3,960 vs 3,458, `voter`
   2,361 vs 2,173), and adding it as a third portfolio branch would win 7
   LUTs in total.
-* `resyn2` `cavlc` 131 vs 121, `i2c` 333 vs 322: different graphs (our
-  `resyn2` vs ABC's); to be separated with ABC `if` on our graph.
+* `resyn2` `cavlc` 131 vs 121, `i2c` 333 vs 322: synthesis, not mapping.
+  ABC `if -K 6` on our `resyn2` graphs (coordinator, ABC counting):
+  cavlc 132 vs ours 131, i2c 347 vs 348, priority 180 vs 178, max 797 vs
+  777, so the mapping is at parity or better on identical graphs.
 * `dch` `i2c` depth 4 vs 3, `max` 35 vs 34: the choices our `dch` offers
   (A3.1's work): with C = 16 or 32 cuts per class the depths stay 4 and
-  35, so priority-cut pruning is not the cause.
+  35, so priority-cut pruning is not the cause; ABC `if` on our `dch`
+  graph (choices dropped) gets the same depths (i2c 4, max 37).
+* `dch` `router`: as ABC counts, 80 nodes against ABC `if` on our graph
+  without choices 75. Our own mapping of that graph without choices is 48
+  LUTs (+27 constant/PI outputs = 75); with the choices, area recovery
+  ends at 53. The choices mislead area recovery here; ABC's own `dch; if`
+  gives 92.
+* ABC cross-check (coordinator, of 2b1eb11): `read_blif; cec` of all 60
+  mappings equivalent; ABC `if` on the graphs we mapped: input 19,569 /
+  348, resyn2 18,249 / 309 (mapping-only gap −7.8 % and −4.9 % at equal
+  depth); dch without choices 18,221 / 302; area 18,106 / 664.
+* Counting convention: our LUT counts include the LUTs added for
+  complemented outputs (2 on the inputs) and exclude constant- and
+  PI-driven outputs; ABC's `nd` counts those outputs too (+45 over the
+  suite) and its own CO decoupling. Like for like: ours 18,035 vs ABC
+  final-pass `Ar` 19,663, or ours as ABC counts it (18,080) vs ABC `nd`
+  19,708.
 
 Bench (`cargo bench -p eda-map --bench lut`): one delay-ranked cut pass on
 a 32×32 array multiplier (9,792 ANDs) 13.7 ms (eda-ir's static
