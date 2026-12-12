@@ -2,9 +2,9 @@
 
 * Branch: `claude/a3-1-dch-speed` (from `888c35e`)
 * Plan: `docs/parallel/A3-PLAN.md` §5 A3.1
-* Milestones: **A3.1a done** (profile below); **A3.1b in progress**
-  (fast checks and topological derivation done; remaining gap is in the
-  snapshot passes and FRAIG, see "Findings"); A3.1c open.
+* Milestones: **A3.1a done** (profile below); **A3.1b done** (15 designs
+  6.77 s against ABC 6.9 s; multiplier 2.34 s against ABC 1.1–1.26 s,
+  1.9–2.1×, see "A3.1b"); A3.1c in progress.
 
 ## Public API added
 
@@ -26,7 +26,15 @@ moved to `crates/eda-ir/src/aig/choice.rs`.
 
 `eda-synth`: `DchOptions { conflicts, scripts, sim_words }`, `dch_with`,
 `dch_profiled`, `DchProfile` (time per phase), `SNAPSHOT_SCRIPTS`
-(replaces `SNAPSHOT_SCRIPT`). Example `examples/epfl_dch.rs`: per design
+(replaces `SNAPSHOT_SCRIPT`), `DchStats::sweep: SweepStats`
+(`dch::SweepStats`, `dch::SAT_VAR_MAX`, `dch::CALLS_RECYCLE`). `dch` no
+longer calls `eda_verify::fraig`: its own sweep (`src/dch/sweep.rs`, ABC
+`Dch_ComputeChoices`) with cut-based truth-table proofs before SAT.
+
+`remove_dangling` (and `replace`) now also remove a dangling class whose
+representative dies after a member with a lower index (before, the
+promoted member could survive unreferenced and vanish later in
+`compact`; found by the new proptest). Example `examples/epfl_dch.rs`: per design
 classes, members, mapper-distinct members, phase times, determinism over
 repeated runs, CEC.
 
@@ -66,6 +74,26 @@ ctrl 39→50, dec 0→0, i2c 245→329, int2float 41→54, max 535→749,
 multiplier 2947→5551, priority 70→192, router 27→25, sin 1026→1187,
 square 3070→4012, voter 3282→2935.
 
+## A3.1b — result
+
+| | ABC `dch` | ours `-C 1000` (ABC default) | ours `-C 100` |
+|---|---:|---:|---:|
+| 15 designs | 6.9 s (7.3 s incl. reading) | **6.77 s** | 5.98 s |
+| multiplier | 1.1–1.26 s | 2.34 s | 1.94 s |
+| classes / members | — | 16,133 / 16,655 | 16,162 / 16,689 |
+
+Phases (ours, `-C 1000`, sum): snap1 1581 ms, snap2 3170 ms, sweep 1904
+ms, choices 88 ms, compact 12 ms. Snapshots are 70 % of the time and run
+our `rw`, `rf`, `b` (not my files; `rf` ≈ 60 % of them). Sweep: of 20,960
+candidate nodes 18,120 are proven by truth tables over a cut of ≤ 10
+leaves, 2,180 by SAT; the rest is SAT time on hard queries (sin: 1.0 s,
+16 queries at the limit), where `eda-sat` is ~3× slower per conflict than
+ABC's solver. Every member is mapper-distinct (16,655 against 12,353 in
+A2); results bit-identical across runs (`epfl_dch DIR 3` checks), all CEC
+ok. Tests: `eda-ir/tests/choices.rs` (add_choice against a reference
+search, scratch search, compact carries classes, compact repairs a cycle
+after `replace`), sweep soundness and determinism, dch determinism.
+
 ## Findings
 
 1. ABC's `dch` snapshots are not `resyn2` twice (as our A2 docs said):
@@ -91,3 +119,5 @@ square 3070→4012, voter 3282→2935.
   profile above.
 * A3.1b (part): epoch-mark checks, unchecked class transfer in `compact`,
   ABC snapshot scripts, topological derivation: 8.3 s, multiplier 2.66 s.
+* A3.1b: own sweep with cut proofs: 6.77 s, multiplier 2.34 s; dangling
+  class fix in `remove_dangling`.

@@ -319,11 +319,12 @@ impl Aig {
     }
 
     /// Takes `n` out of its class: a member is unlinked, a representative
-    /// hands the class to its first member. Removing a node from a class
-    /// only removes edges from the class graph, so it stays acyclic.
-    pub(super) fn unlink_choice(&mut self, n: AigNode) {
+    /// hands the class to its first member, which is returned (it lost its
+    /// virtual reference). Removing a node from a class only removes edges
+    /// from the class graph, so it stays acyclic.
+    pub(super) fn unlink_choice(&mut self, n: AigNode) -> Option<AigNode> {
         if self.choice_next.is_empty() {
-            return;
+            return None;
         }
         let i = n.index();
         if let Some(r) = self.choice_repr(n) {
@@ -350,7 +351,9 @@ impl Aig {
                 self.choice_repr[cur.index()] = first.lit_with(p ^ phase);
                 cur = self.choice_next[cur.index()];
             }
+            return Some(first);
         }
+        None
     }
 
     /// `true` if `target` or a member of its choice class is in the

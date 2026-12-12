@@ -1216,7 +1216,9 @@ impl Aig {
                     }
                 };
                 if let Some(t) = target {
-                    self.unlink_choice(f);
+                    if let Some(first) = self.unlink_choice(f) {
+                        candidates.push(first);
+                    }
                     self.kind[f.index()] = NodeKind::Pending;
                     self.num_ands -= 1;
                     queue.push((f, t));
@@ -1278,7 +1280,11 @@ impl Aig {
             if self.kind[n.index()] != NodeKind::And || self.refs[n.index()] != 0 {
                 continue;
             }
-            self.unlink_choice(n);
+            // A representative hands its class to its first member, which
+            // may now be unreferenced itself.
+            if let Some(first) = self.unlink_choice(n) {
+                stack.push(first);
+            }
             if self.refs[n.index()] != 0 {
                 continue;
             }

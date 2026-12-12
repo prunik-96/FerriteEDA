@@ -13,7 +13,7 @@
 
 use eda_ir::io::{AigerFormat, read_aiger, to_aiger_bytes};
 use eda_ir::{Aig, AigLit, AigNode};
-use eda_synth::{DchProfile, PassCtx, dch::DEFAULT_CONFLICTS, dch_profiled};
+use eda_synth::{DchOptions, DchProfile, PassCtx, dch_with};
 use eda_verify::{CecOptions, CecVerdict, cec};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -58,6 +58,15 @@ fn main() {
     let runs: usize = std::env::args()
         .nth(2)
         .map_or(1, |s| s.parse().expect("RUNS must be a number"));
+    // `DCH_C`: conflicts per query; `DCH_SCRIPTS`: snapshot scripts
+    // separated by `|` (defaults: ABC's).
+    let mut opts = DchOptions::default();
+    if let Some(c) = std::env::var_os("DCH_C") {
+        opts.conflicts = c.to_string_lossy().parse().expect("DCH_C must be a number");
+    }
+    if let Some(s) = std::env::var_os("DCH_SCRIPTS") {
+        opts.scripts = s.to_string_lossy().split('|').map(str::to_string).collect();
+    }
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .expect("benchmark directory")
         .filter_map(Result::ok)
@@ -66,7 +75,7 @@ fn main() {
         .collect();
     files.sort();
     println!(
-        "| design | ANDs | union | ANDs after | classes | members | distinct classes | distinct members | rejected | snap1 | snap2 | union | fraig | choices | compact | total (s) | CEC |"
+        "| design | ANDs | union | ANDs after | classes | members | distinct classes | distinct members | rejected | snap1 | snap2 | union | sweep | choices | compact | total (s) | CEC |"
     );
     println!(
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
@@ -83,12 +92,12 @@ fn main() {
         let mut h = g.clone();
         for _ in 0..runs {
             h = g.clone();
-            let (stats, prof) = dch_profiled(&mut h, DEFAULT_CONFLICTS, &PassCtx::new()).unwrap();
+            let (stats, prof) = dch_with(&mut h, &opts, &PassCtx::new()).unwrap();
             let secs = [
                 prof.snapshot1,
                 prof.snapshot2,
                 prof.union,
-                prof.fraig,
+                prof.sweep,
                 prof.choices,
                 prof.compact,
             ]
@@ -125,7 +134,7 @@ fn main() {
             ms(prof.snapshot1),
             ms(prof.snapshot2),
             ms(prof.union),
-            ms(prof.fraig),
+            ms(prof.sweep),
             ms(prof.choices),
             ms(prof.compact),
             if ok { "ok" } else { "FAIL" }
@@ -143,13 +152,13 @@ fn main() {
         phases.snapshot1 += prof.snapshot1;
         phases.snapshot2 += prof.snapshot2;
         phases.union += prof.union;
-        phases.fraig += prof.fraig;
+        phases.sweep += prof.sweep;
         phases.choices += prof.choices;
         phases.compact += prof.compact;
     }
     println!(
         "total: ANDs {} -> {}, classes {}, members {}, distinct {} / {}, time {total:.2} s \
-         (snap1 {} ms, snap2 {} ms, union {} ms, fraig {} ms, choices {} ms, compact {} ms)",
+         (snap1 {} ms, snap2 {} ms, union {} ms, sweep {} ms, choices {} ms, compact {} ms)",
         sum[0],
         sum[1],
         sum[2],
@@ -159,7 +168,7 @@ fn main() {
         ms(phases.snapshot1),
         ms(phases.snapshot2),
         ms(phases.union),
-        ms(phases.fraig),
+        ms(phases.sweep),
         ms(phases.choices),
         ms(phases.compact),
     );

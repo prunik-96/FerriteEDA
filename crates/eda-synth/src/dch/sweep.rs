@@ -577,3 +577,85 @@ impl<'a> Sweeper<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use eda_ir::sim;
+
+    /// A random graph with a restructured copy of its logic next to it
+    /// (dangling), so that many nodes have equivalent partners.
+    fn doubled(seed: u64, inputs: usize, gates: usize) -> Aig {
+        let mut g = Aig::new();
+        let mut rng = DetRng::seed_from_u64(seed);
+        let x = g.add_inputs(inputs);
+        let mut a = x.clone();
+        let mut b = x;
+        for _ in 0..gates {
+            let (i, j, k) = (
+                rng.below_usize(a.len()),
+                rng.below_usize(a.len()),
+                rng.below_usize(a.len()),
+            );
+            let (p, q) = (rng.next_bool(), rng.next_bool());
+            // a: (u ∧ v) ∧ w; b: u ∧ (v ∧ w), or an XOR built two ways.
+            if rng.next_bool() {
+                let t = g.and(a[i] ^ p, a[j] ^ q);
+                a.push(g.and(t, a[k]));
+                let t = g.and(b[j] ^ q, b[k]);
+                b.push(g.and(b[i] ^ p, t));
+            } else {
+                a.push(g.xor(a[i], a[j] ^ p));
+                let o = g.or(b[i], b[j] ^ p);
+                let n = g.and(b[i], b[j] ^ p);
+                b.push(g.and(o, !n));
+            }
+        }
+        g.add_output(*a.last().unwrap());
+        g
+    }
+
+    #[test]
+    fn every_reported_equivalence_holds() {
+        for seed in 0..40 {
+            let g = doubled(seed, 6, 30);
+            let opts = SweepOptions {
+                words: 2,
+                conflicts: 1000,
+                seed,
+            };
+            let (equiv, stats) = sweep(&g, &opts);
+            // All 64 patterns of the six inputs in one word.
+            let mut pats = sim::Patterns::zeros(6, 1);
+            for v in 0..6 {
+                pats.ci_words_mut(v)[0] = eda_ir::tt::VAR_MASKS[v];
+            }
+            let vals = sim::simulate(&g, &pats).unwrap();
+            let tts: Vec<[u64; 1]> = (0..g.num_nodes())
+                .map(|i| [vals.word(AigNode::from_raw(i as u32), 0)])
+                .collect();
+            let mut found = 0;
+            for (i, &e) in equiv.iter().enumerate() {
+                if !e.is_valid() {
+                    continue;
+                }
+                found += 1;
+                assert!(
+                    e.node().index() < i || !g.is_and(e.node()),
+                    "{seed}: not earlier"
+                );
+                let (a, b) = (&tts[i], &tts[e.node().index()]);
+                assert!(
+                    a.iter()
+                        .zip(b)
+                        .all(|(x, y)| *x == (*y ^ if e.is_compl() { u64::MAX } else { 0 })),
+                    "{seed}: n{i} vs {e:?}"
+                );
+            }
+            assert!(found > 0, "{seed}: {stats:?}");
+            // Deterministic.
+            assert_eq!(sweep(&g, &opts).0, equiv);
+        }
+    }
+}

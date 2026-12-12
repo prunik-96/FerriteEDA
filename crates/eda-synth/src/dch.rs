@@ -13,10 +13,13 @@
 //! same inputs and latches.
 //!
 //! ## Equivalences
-//! The union is reduced functionally ([`eda_verify::fraig()`], which proves
-//! every equivalence by simulation and SAT; `-C n` conflicts per query,
-//! default 1000 as in ABC). Its node map gives the proven classes: every
-//! node of the union belongs to the class of its image.
+//! The union is swept for equivalent nodes (ABC `Dch_ComputeChoices`, in
+//! the private module `sweep`): random simulation (`-W`, 8 words) proposes
+//! classes, each node is compared with the earliest node of its class,
+//! first by truth tables over a common cut of at most 10 leaves (most
+//! snapshot equivalences are local rewrites), then by SAT with `-C n`
+//! conflicts per query (default 1000 as in ABC); every counterexample
+//! refines the classes. Every reported equivalence is proven.
 //!
 //! ## The choice graph
 //! As ABC's `Dch_DeriveChoiceAig`, the result is built afresh, visiting
@@ -52,9 +55,10 @@
 //! retiming*, IWLS 2006; ABC `Dar_NewChoiceSynthesis` (`src/opt/dar`),
 //! `Dch_ComputeChoices`, `Dch_DeriveChoiceAig` (`src/proof/dch`).
 //!
-//! Complexity: the snapshot scripts, a FRAIG of the union (about three
-//! times the input), one `O(1)`-expected rebuild per union node and one
-//! search of a choice-closed fanin cone per member.
+//! Complexity: the snapshot scripts, the sweep of the union (about three
+//! times the input; one cut comparison or SAT query per candidate node),
+//! one `O(1)`-expected rebuild per union node and one search of a
+//! choice-closed fanin cone per member.
 
 use crate::{Budget, Pass, PassCtx, PassId, PassOptions, SynthError, VerifyMode, parse_script};
 use eda_core::telemetry::PhaseStats;
@@ -145,8 +149,8 @@ pub struct DchProfile {
     pub snapshot2: Duration,
     /// Building the union of the snapshots.
     pub union: Duration,
-    /// Functional reduction of the union.
-    pub fraig: Duration,
+    /// The equivalence sweep of the union.
+    pub sweep: Duration,
     /// Building the choice graph.
     pub choices: Duration,
     /// Final compaction.
@@ -271,7 +275,7 @@ pub fn dch_with(
         },
     );
     stats.sweep = sweep_stats;
-    lap(&mut prof.fraig);
+    lap(&mut prof.sweep);
     let mut g = derive(aig, &t, &equiv, &mut stats)?;
     lap(&mut prof.choices);
     let _ = g.compact();
@@ -368,6 +372,48 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use eda_ir::sim::{self, Patterns};
+
+    /// Same input and seed, same result, bit for bit; classes stay
+    /// `check`-clean and every member has a node of its own.
+    #[test]
+    fn deterministic_and_compact() {
+        let mut g = Aig::new();
+        let a = g.add_inputs(8);
+        let b = g.add_inputs(8);
+        let p = g.array_multiplier(&a[..4], &b[..4]);
+        for l in p {
+            g.add_output(l);
+        }
+        let (s, c) = g.ripple_adder(&a, &b, AigLit::FALSE);
+        for l in s {
+            g.add_output(l);
+        }
+        g.add_output(c);
+        let run = || {
+            let mut h = g.clone();
+            let st = dch(&mut h, DEFAULT_CONFLICTS, &PassCtx::new()).unwrap();
+            h.check().unwrap();
+            (
+                eda_ir::io::to_aiger_bytes(&h, eda_ir::io::AigerFormat::Binary).unwrap(),
+                st,
+                h,
+            )
+        };
+        let (b1, s1, h) = run();
+        let (b2, s2, _) = run();
+        assert_eq!(b1, b2);
+        assert_eq!(s1, s2);
+        assert!(s1.choices > 0);
+        assert_eq!(s1.choices, h.num_choices());
+        // Compaction after `dch` changes nothing.
+        let mut k = h.clone();
+        let _ = k.compact();
+        assert_eq!(
+            eda_ir::io::to_aiger_bytes(&k, eda_ir::io::AigerFormat::Binary).unwrap(),
+            b1
+        );
+        assert_eq!(k.num_choices(), h.num_choices());
+    }
 
     #[test]
     fn choices_are_equivalent_and_outputs_keep_their_function() {
