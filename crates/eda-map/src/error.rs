@@ -28,4 +28,7 @@ pub enum MapError {
     #[error(transparent)]
     Cuts(#[from] crate::cuts::CutError),
     // A3.3 (standard-cell mapping): variants below.
+    /// An error of standard-cell mapping ([`crate::cell`]).
+    #[error(transparent)]
+    Cell(#[from] crate::cell::CellError),
 }

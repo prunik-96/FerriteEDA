@@ -15,10 +15,13 @@
 //! Boolean matching, supergates and choices*, 2005).
 //!
 //! The variants under one key are filtered for dominance: a variant is
-//! dropped if another one with the same function has an area and every
-//! per-leaf delay no larger (equal variants keep the first, so the result
-//! is deterministic). Symmetric inputs with equal pin delays therefore
-//! collapse into one variant.
+//! dropped if another one with the same function that reads every leaf in
+//! the same phase has an area and every per-leaf delay no larger (equal
+//! variants keep the first, so the result is deterministic). Symmetric
+//! inputs with equal pin delays therefore collapse into one variant;
+//! variants reading leaves in different phases are kept apart, since the
+//! phases of a leaf have different costs (`NOR(!a, !b)` does not replace
+//! `AND(a, b)`).
 //!
 //! Building costs `O(Σ_g k_g! · 2^k_g · k_g)` truth-table operations
 //! (46,080 variants for a 6-input gate); a lookup is `O(1)` expected.
@@ -46,12 +49,17 @@ pub struct Match {
 }
 
 impl Match {
-    /// `true` if `self` is at least as good as `other` in area and in the
-    /// delay from every leaf.
+    /// `true` if `self` reads the leaves in the same phases as `other` and
+    /// is at least as good in area and in the delay from every leaf.
+    /// (Variants that read a leaf in different phases are incomparable:
+    /// the phases have different costs.)
     #[must_use]
     pub fn dominates(&self, other: &Self) -> bool {
         let k = usize::from(self.num_leaves);
-        self.area <= other.area && (0..k).all(|i| self.delay[i] <= other.delay[i])
+        self.phase == other.phase
+            && self.num_leaves == other.num_leaves
+            && self.area <= other.area
+            && (0..k).all(|i| self.delay[i] <= other.delay[i])
     }
 }
 
@@ -283,6 +291,24 @@ impl Matcher {
             Some(&(s, n)) => &self.matches[s as usize..(s + n) as usize],
             None => &[],
         }
+    }
+
+    /// The positions in [`Self::matches`] of the variants whose function
+    /// is `truth` (see [`Self::lookup`]).
+    ///
+    /// Complexity: `O(1)` expected.
+    #[must_use]
+    pub fn lookup_range(&self, truth: u64) -> std::ops::Range<u32> {
+        match self.table.get(&truth) {
+            Some(&(s, n)) => s..s + n,
+            None => 0..0,
+        }
+    }
+
+    /// All variants, grouped by function.
+    #[must_use]
+    pub fn matches(&self) -> &[Match] {
+        &self.matches
     }
 
     /// The gates (cells first, in library order, then supergates).
