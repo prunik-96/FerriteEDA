@@ -394,7 +394,7 @@ and by ABC `ff1075f` on the same genlib (`read_genlib`; `strash`; then
 `&get -n; &nf; &put`, `&nf -p`, `map` or `amap`; `print_stats`). Every
 result of ours is proven equivalent to its input with `eda_verify::cec`
 and, as a mapped BLIF, by ABC `cec`; ABC's `print_stats` of our BLIF
-reproduces our area and delay. Area / delay, default options (delay-
+reproduces our delay and, up to output buffers, our area. Counting convention: our area is the area of the cells of the `CellNetlist`; the mapped BLIF adds a buffer for each output that is an input or repeats another output's driver (and a constant cell for constant outputs), so ABC's `print_stats` of our BLIF is larger by exactly those cells: on the 15 designs 124,482.0 instead of 124,459.5 (i2c +21.0, square +1.5; delay identical, all others equal). Area / delay, default options (delay-
 optimal, all pin permutations, no supergates); bold: the smaller area
 among ours and `&nf`.
 
