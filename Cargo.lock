@@ -350,8 +350,10 @@ name = "eda-synth"
 version = "0.1.0"
 dependencies = [
  "eda-core",
+ "eda-egraph",
  "eda-ir",
  "eda-query",
+ "eda-sat",
  "eda-verify",
  "proptest",
  "thiserror 2.0.21",

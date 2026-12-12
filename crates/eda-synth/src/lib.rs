@@ -20,15 +20,36 @@
 //!   [`VerifyMode`] (random simulation by default, SAT-based CEC on
 //!   request) that compares every pass's result with its input.
 //!
-//! Passes so far: [`Balance`] (`b`). Results are deterministic for a given
-//! seed (ADR-015) unless a time budget cuts a pass short.
+//! Passes so far: [`Balance`] (`b`), [`Rewrite`] (`rw`, `rwz`),
+//! [`Refactor`] (`rf`, `rfz`), [`Resub`] (`rs`), [`Fraig`] (`fraig`),
+//! [`Egraph`] (`eg`, equality saturation via `eda-egraph`), [`Dch`]
+//! (`dch`, structural choices for mapping; the only pass that keeps
+//! choices, all others clear them); script aliases `resyn`, `resyn2`,
+//! `resyn2rs`, `compress2rs` ([`ALIASES`]). Results are deterministic for
+//! a given seed (ADR-015) unless a time budget cuts a pass short.
 
 pub mod balance;
+mod dag;
+pub mod dch;
+pub mod egraph;
+pub mod exact;
+pub mod fraig;
+pub mod refactor;
+pub mod resub;
+pub mod rewrite;
 mod script;
+mod sop;
 mod verify;
 
 pub use balance::{Balance, balance};
-pub use script::{PassOptions, Step, parse_script};
+pub use dch::{Dch, DchStats, dch};
+pub use egraph::Egraph;
+pub use exact::{ExactOptions, ExactResult, SmallAig, exact_aig};
+pub use fraig::Fraig;
+pub use refactor::{Refactor, RefactorStats, refactor};
+pub use resub::{Resub, ResubStats, resub};
+pub use rewrite::{Rewrite, RewriteStats, rewrite};
+pub use script::{ALIASES, PassOptions, Step, parse_script};
 
 use eda_core::telemetry::PhaseStats;
 use eda_ir::{Aig, IrError, analysis};
@@ -57,12 +78,18 @@ pub enum SynthError {
         /// Which sink differs, or the CEC verdict.
         message: String,
     },
+    /// An argument is out of range.
+    #[error("invalid argument: {0}")]
+    InvalidArgument(String),
     /// An IR operation failed.
     #[error(transparent)]
     Ir(#[from] IrError),
     /// A SAT-based check failed to run.
     #[error(transparent)]
     Verify(#[from] VerifyError),
+    /// The e-graph pass failed.
+    #[error(transparent)]
+    Egraph(#[from] eda_egraph::EgraphError),
 }
 
 /// Stable pass identifiers. The numbering is append-only: a value never
@@ -73,11 +100,31 @@ pub enum SynthError {
 pub enum PassId {
     /// [`Balance`].
     Balance = 0,
+    /// [`Rewrite`].
+    Rewrite = 1,
+    /// [`Refactor`].
+    Refactor = 2,
+    /// [`Resub`].
+    Resub = 3,
+    /// [`Fraig`].
+    Fraig = 4,
+    /// [`Egraph`].
+    Egraph = 5,
+    /// [`Dch`].
+    Dch = 6,
 }
 
 impl PassId {
     /// All passes, in numbering order.
-    pub const ALL: &'static [Self] = &[Self::Balance];
+    pub const ALL: &'static [Self] = &[
+        Self::Balance,
+        Self::Rewrite,
+        Self::Refactor,
+        Self::Resub,
+        Self::Fraig,
+        Self::Egraph,
+        Self::Dch,
+    ];
 
     /// The stable number of this pass.
     #[must_use]
@@ -196,7 +243,7 @@ pub struct PassReport {
     pub stopped: bool,
 }
 
-static REGISTRY: [&dyn Pass; 1] = [&Balance];
+static REGISTRY: [&dyn Pass; 7] = [&Balance, &Rewrite, &Refactor, &Resub, &Fraig, &Egraph, &Dch];
 
 /// All passes, indexed by [`PassId::index`].
 #[must_use]

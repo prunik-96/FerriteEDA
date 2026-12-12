@@ -95,6 +95,34 @@ impl fmt::Display for Step {
 const NAMES: &[(&str, PassId, bool)] = &[
     ("b", PassId::Balance, false),
     ("balance", PassId::Balance, false),
+    ("rw", PassId::Rewrite, false),
+    ("rewrite", PassId::Rewrite, false),
+    ("rwz", PassId::Rewrite, true),
+    ("rf", PassId::Refactor, false),
+    ("refactor", PassId::Refactor, false),
+    ("rfz", PassId::Refactor, true),
+    ("rs", PassId::Resub, false),
+    ("resub", PassId::Resub, false),
+    ("fraig", PassId::Fraig, false),
+    ("eg", PassId::Egraph, false),
+    ("dch", PassId::Dch, false),
+];
+
+/// ABC's standard scripts, usable as commands (without flags).
+pub const ALIASES: &[(&str, &str)] = &[
+    ("resyn", "b; rw; rwz; b; rwz; b"),
+    ("resyn2", "b; rw; rf; b; rw; rwz; b; rfz; rwz; b"),
+    (
+        "resyn2rs",
+        "b; rs -K 6; rw; rs -K 6 -N 2; rf; rs -K 8; b; rs -K 8 -N 2; rw; rs -K 10; rwz; \
+         rs -K 10 -N 2; b; rs -K 12; rfz; rs -K 12 -N 2; rwz; b",
+    ),
+    (
+        "compress2rs",
+        "b -l; rs -K 6 -l; rw -l; rs -K 6 -N 2 -l; rf -l; rs -K 8 -l; b -l; rs -K 8 -N 2 -l; \
+         rw -l; rs -K 10 -l; rwz -l; rs -K 10 -N 2 -l; b -l; rs -K 12 -l; rfz -l; \
+         rs -K 12 -N 2 -l; rwz -l; b -l",
+    ),
 ];
 
 /// Parses a script.
@@ -116,6 +144,13 @@ pub fn parse_script(text: &str) -> Result<Vec<Step>, SynthError> {
             let Some(&(name_at, name)) = words.first() else {
                 continue;
             };
+            if let Some(&(_, body)) = ALIASES.iter().find(|a| a.0 == name) {
+                if let Some(&(at, _)) = words.get(1) {
+                    return Err(err(at, format!("`{name}` takes no flags")));
+                }
+                steps.extend(parse_script(body)?);
+                continue;
+            }
             let &(_, pass, zero) = NAMES
                 .iter()
                 .find(|e| e.0 == name)

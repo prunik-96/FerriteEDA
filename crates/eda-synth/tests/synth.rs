@@ -112,6 +112,77 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn passes_keep_the_function_and_never_grow(
+        seed in any::<u64>(),
+        inputs in 2usize..=9,
+        gates in 1usize..=50,
+        outputs in 1usize..=4,
+        pass in prop::sample::select(vec![PassId::Rewrite, PassId::Refactor, PassId::Resub, PassId::Fraig]),
+        keep_levels in any::<bool>(),
+        zero_cost in any::<bool>(),
+        cut_size in prop::option::of(2u32..=12),
+    ) {
+        let g = random_aig(seed, inputs, gates, outputs);
+        let c = compacted(&g);
+        let mut h = g.clone();
+        let cut_size = if matches!(pass, PassId::Refactor | PassId::Resub) { cut_size } else { None };
+        let zero_cost = zero_cost && matches!(pass, PassId::Rewrite | PassId::Refactor);
+        let keep_levels = keep_levels || pass == PassId::Fraig;
+        let max_nodes = (pass == PassId::Resub).then_some(seed as u32 % 4);
+        let step = Step {
+            pass,
+            options: PassOptions { keep_levels, zero_cost, cut_size, max_nodes, ..PassOptions::default() },
+        };
+        run_pass(&mut h, &step, &mut quiet()).unwrap();
+        h.check().unwrap();
+        prop_assert!(same_function(&g, &h), "{step}");
+        prop_assert!(h.num_ands() <= c.num_ands(), "{step}: {} > {}", h.num_ands(), c.num_ands());
+        if keep_levels && pass != PassId::Fraig {
+            prop_assert!(analysis::depth(&h) <= analysis::depth(&c), "{step}");
+        }
+        let mut h2 = g.clone();
+        run_pass(&mut h2, &step, &mut quiet()).unwrap();
+        prop_assert_eq!(aiger(&h), aiger(&h2));
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// `dch` keeps every sink's function, and every choice member is
+    /// equivalent to its representative.
+    #[test]
+    fn choices_are_sound(seed in any::<u64>(), inputs in 2usize..=8, gates in 1usize..=40, outputs in 1usize..=3) {
+        let g = random_aig(seed, inputs, gates, outputs);
+        let mut h = g.clone();
+        let step = parse_script("dch").unwrap().remove(0);
+        run_pass(&mut h, &step, &mut quiet()).unwrap();
+        h.check().unwrap();
+        prop_assert!(same_function(&g, &h));
+        // All 2^inputs patterns (≤ 256 = 4 words).
+        let mut pats = sim::Patterns::zeros(inputs, 4);
+        for i in 0..inputs {
+            for (w, word) in pats.ci_words_mut(i).iter_mut().enumerate() {
+                *word = (0..64).fold(0u64, |acc, b| acc | (((((w * 64 + b) >> i) & 1) as u64) << b));
+            }
+        }
+        let v = sim::simulate(&h, &pats).unwrap();
+        for n in h.and_nodes().filter(|&n| h.is_choice_repr(n)).collect::<Vec<_>>() {
+            for m in h.choices(n).collect::<Vec<_>>() {
+                prop_assert_eq!(v.lit_words(m), v.lit_words(n.lit()));
+            }
+        }
+        let mut h2 = g.clone();
+        run_pass(&mut h2, &step, &mut quiet()).unwrap();
+        prop_assert_eq!(aiger(&h), aiger(&h2));
+        prop_assert_eq!(h.num_choices(), h2.num_choices());
+    }
+}
+
 /// Balancing an AND chain over late-arriving and early inputs puts the late
 /// ones on top: depth drops to the optimum for the arrival times.
 #[test]
@@ -159,8 +230,13 @@ fn sequential_graphs_keep_their_latches() {
     );
     let mut ctx = PassCtx::new();
     ctx.verify = VerifyMode::Full;
-    let reports = run(&mut g, "b; b -l\nb # again", &mut ctx).unwrap();
-    assert_eq!(reports.len(), 3);
+    let reports = run(
+        &mut g,
+        "b; b -l\nb # again\nrw; rf; rs -K 6 -N 2; fraig; eg",
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(reports.len(), 8);
     g.check().unwrap();
     let after = (
         g.num_latches(),
@@ -169,7 +245,41 @@ fn sequential_graphs_keep_their_latches() {
     assert_eq!(before, after);
     assert!(g.latch(l2).enable.is_some());
     assert!(analysis::depth(&g) < 8);
-    assert_eq!(ctx.stats.entries().iter().map(|e| e.2).sum::<u64>(), 3);
+    assert_eq!(ctx.stats.entries().iter().map(|e| e.2).sum::<u64>(), 8);
+}
+
+/// Rewriting and refactoring EPFL designs: SAT-proven after every pass,
+/// smaller, no deeper with level preservation.
+#[test]
+fn epfl_designs_rewrite_soundly() {
+    for name in ["cavlc", "ctrl", "i2c", "int2float", "router", "bar"] {
+        let g = epfl(name);
+        let mut h = g.clone();
+        let mut ctx = PassCtx::new();
+        ctx.verify = VerifyMode::Full;
+        let r = run(&mut h, "rw; rwz; rf; rfz; rw -l; rf -l -K 6", &mut ctx).unwrap();
+        assert!(
+            r[0].ands.1 < r[0].ands.0 || name == "router",
+            "{name}: {:?}",
+            r[0]
+        );
+        assert!(r[..4].iter().all(|r| r.depth.1 <= r.depth.0), "{name}");
+        assert!(h.num_ands() <= compacted(&g).num_ands(), "{name}");
+    }
+}
+
+/// `dch` on EPFL designs: SAT-proven, with choice classes for the mapper.
+#[test]
+fn epfl_designs_get_choices() {
+    for name in ["ctrl", "i2c", "cavlc"] {
+        let g = epfl(name);
+        let mut h = g.clone();
+        let mut ctx = PassCtx::new();
+        ctx.verify = VerifyMode::Full;
+        run(&mut h, "dch", &mut ctx).unwrap();
+        h.check().unwrap();
+        assert!(h.num_choices() > 0, "{name}");
+    }
 }
 
 /// EPFL designs keep their function (SAT-based CEC after every pass) and
@@ -212,6 +322,26 @@ fn cancellation_and_budgets_stop_scripts() {
 }
 
 #[test]
+fn aliases_expand_to_abc_scripts() {
+    let r2 = parse_script("resyn2").unwrap();
+    let text: Vec<String> = r2.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        text.join("; "),
+        "b; rw; rf; b; rw; rw -z; b; rf -z; rw -z; b"
+    );
+    assert_eq!(parse_script("compress2rs").unwrap().len(), 18);
+    assert!(
+        parse_script("compress2rs")
+            .unwrap()
+            .iter()
+            .all(|s| !s.options.keep_levels)
+    );
+    assert_eq!(parse_script("resyn2rs").unwrap().len(), 18);
+    assert_eq!(parse_script("b; resyn; fraig -C 50").unwrap().len(), 8);
+    assert!(parse_script("resyn2 -l").is_err());
+}
+
+#[test]
 fn malformed_scripts_are_rejected() {
     let mut g = random_aig(1, 4, 8, 1);
     for bad in ["frobnicate", "b -K", "b -q", "b -K 6", "b;; -l"] {
@@ -224,7 +354,7 @@ fn malformed_scripts_are_rejected() {
 /// The numbering is append-only: this list may only grow at the end.
 #[test]
 fn pass_numbering_is_stable() {
-    let pinned = ["b"];
+    let pinned = ["b", "rw", "rf", "rs", "fraig", "eg", "dch"];
     assert_eq!(PassId::ALL.len(), pinned.len());
     assert_eq!(registry().len(), pinned.len());
     for (i, (&id, name)) in PassId::ALL.iter().zip(pinned).enumerate() {

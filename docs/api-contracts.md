@@ -145,42 +145,70 @@ returns a `Result` and windows have `shared` nodes; `SaturationLimits`
 fields are `nodes`, `iterations`, `time: Option<Duration>`; no `Emit`
 option (two functions instead).
 
-## eda-synth — in progress (track A, milestone A2)
+## eda-synth — implemented (track A, milestone A2)
 
 Technology-independent optimisation passes over `eda_ir::Aig` with an
 ABC-compatible script language; the pass registry is the action space of
 the synthesis RL agent.
 
-Implemented (A2.1):
+Implemented (A2):
 
 ```rust
-pub enum SynthError { Script { position: usize, message: String }, Verification { pass: &'static str, message: String }, Ir(IrError), Verify(VerifyError) }
-#[repr(u16)] #[non_exhaustive] pub enum PassId { Balance = 0 }      // append-only; ALL, index(), from_index(), pass()
+pub enum SynthError { Script { position: usize, message: String }, Verification { pass: &'static str, message: String },
+                      InvalidArgument(String), Ir(IrError), Verify(VerifyError), Egraph(EgraphError) }
+#[repr(u16)] #[non_exhaustive]
+pub enum PassId { Balance = 0, Rewrite = 1, Refactor = 2, Resub = 3, Fraig = 4, Egraph = 5, Dch = 6 }   // append-only; ALL, index(), from_index(), pass()
 pub struct Budget { pub time: Option<Duration>, pub conflicts: Option<u64> }
 pub enum VerifyMode { Off, Sampled { words: usize } /* default, 16 */, Full }   // Full: eda_verify::cec (latch controls lowered on both sides)
 pub struct PassCtx { pub seed: u64, pub budget: Budget, pub verify: VerifyMode, pub stats: PhaseStats, pub cancel: CancellationToken, pub deadline: Option<Instant> }
 impl PassCtx { pub fn new() -> Self; pub fn should_stop(&self) -> bool }
 pub trait Pass: Send + Sync + Debug {
     fn id(&self) -> PassId;
-    fn name(&self) -> &'static str;                                 // "b", later "rw", "rf", "rs", …
-    fn flags(&self) -> &'static str;                                // accepted option letters, e.g. "l", "lzKN"
+    fn name(&self) -> &'static str;                                 // "b", "rw", "rf", "rs", "fraig", "eg", "dch"
+    fn flags(&self) -> &'static str;                                // accepted option letters: "l", "lz", "lzK", "lKN", "C", "l", "C"
     fn run(&self, aig: &mut Aig, opts: &PassOptions, ctx: &mut PassCtx) -> Result<(), SynthError>;
 }
 pub struct PassOptions { pub keep_levels: bool /* true */, pub zero_cost: bool, pub cut_size: Option<u32>, pub max_nodes: Option<u32>, pub conflicts: Option<u64> }
 pub struct Step { pub pass: PassId, pub options: PassOptions }      // Display prints script syntax, round-trips through parse_script
 pub struct PassReport { pub pass: PassId, pub ands: (usize, usize), pub depth: (u32, u32), pub time: Duration, pub stopped: bool }
+pub const ALIASES: &[(&str, &str)];                                 // resyn, resyn2, resyn2rs, compress2rs (ABC's text)
 pub fn registry() -> &'static [&'static dyn Pass];
-pub fn parse_script(text: &str) -> Result<Vec<Step>, SynthError>;   // "b; rw -l; rs -K 6 -N 2", `;`/newlines, `#` comments
+pub fn parse_script(text: &str) -> Result<Vec<Step>, SynthError>;   // "b; rw -l; rs -K 6 -N 2; resyn2", `;`/newlines, `#` comments
 pub fn run_pass(aig: &mut Aig, step: &Step, ctx: &mut PassCtx) -> Result<PassReport, SynthError>;
 pub fn run_script(aig: &mut Aig, steps: &[Step], ctx: &mut PassCtx) -> Result<Vec<PassReport>, SynthError>;
 pub fn run(aig: &mut Aig, script: &str, ctx: &mut PassCtx) -> Result<Vec<PassReport>, SynthError>;
+
+// Passes (unit structs implementing Pass) and their functions:
 pub struct Balance;  pub fn balance(aig: &mut Aig, min_levels: bool) -> Result<(), SynthError>;
+pub struct Rewrite;  pub fn rewrite(aig: &mut Aig, keep_levels: bool, zero_cost: bool, ctx: &PassCtx) -> Result<RewriteStats, SynthError>;
+pub struct Refactor; pub fn refactor(aig: &mut Aig, k: usize, keep_levels: bool, zero_cost: bool, ctx: &PassCtx) -> Result<RefactorStats, SynthError>;
+pub struct Resub;    pub fn resub(aig: &mut Aig, k: usize, n: usize, keep_levels: bool, ctx: &PassCtx) -> Result<ResubStats, SynthError>;
+pub struct Fraig;    pub struct Egraph;
+pub struct Dch;      pub fn dch(aig: &mut Aig, conflicts: u64, ctx: &PassCtx) -> Result<DchStats, SynthError>;   // keeps choices
+pub struct DchStats { pub union_ands: usize, pub classes: usize, pub choices: usize, pub rejected: usize }
+
+// Exact synthesis (≤ 6 inputs):
+pub struct SmallAig { pub inputs: u8, pub ands: Vec<[u8; 2]>, pub output: u8 }   // num_ands(), depth(), truth()
+pub struct ExactOptions { pub max_gates: usize, pub min_gates: usize, pub max_depth: Option<u32>, pub conflicts: Option<u64>,
+                          pub solutions: usize, pub enumeration_conflicts: Option<u64> }
+pub struct ExactResult { pub gates: usize, pub optimal: bool, pub structures: Vec<SmallAig> }
+pub fn exact_aig(tt: u64, inputs: usize, opts: &ExactOptions) -> Result<Option<ExactResult>, SynthError>;
 ```
+
+`eda-ir` additions used here (frozen crate, track A): `Aig::map_sinks`;
+`npn::{transform_from_canonical, NpnTransform::{inverse, place_leaves},
+Structure { ands, output } (num_ands, depth, truth, build,
+build_transformed), NpnClass { function, min_ands, proven, structures },
+library(), class_of}`; `canonicalize_with_transform` is now `O(1)`.
 
 Differences from the plan below: `PassCtx` owns its `PhaseStats` (no
 lifetime); options travel in `PassOptions` per `Step` (ABC flags) instead
 of per-pass structs, so one `PassId` covers `rw`/`rwz` etc.; `run` returns
-`()` and `run_pass` builds the report; `parse_script` returns steps.
+`()` and `run_pass` builds the report; `parse_script` returns steps and
+`resyn2()`/`compress2rs()` are script aliases; `Dch` has a conflict
+limit only (snapshots are fixed to ABC's); `SopBalance`,
+`ExactSynthesis` (as a pass), `MigAlgebra` and `Retime` are not provided
+yet (ADR-017).
 
 Plan:
 

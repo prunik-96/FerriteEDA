@@ -216,6 +216,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 014 | `tracing` in libraries only; subscribers in binaries; `PhaseTimer` conventions |
 | 015 | Determinism: Fx hashing, seeded `DetRng` streams via `fork`, fixed-chunk reductions |
 | 016 | `eda-egraph`: egg (deterministic), truth-table analysis + functional merging, windows with shared signals, candidates ranked by exact cost models, verified splicing |
+| 017 | `eda-synth`: append-only `PassId` registry, ABC script syntax and aliases, every pass checked (simulation or SAT CEC), required-level depth preservation, DAG-aware in-place gain, NPN-4 library from own SAT exact synthesis |
 
 ## 6. Dependencies (`[workspace.dependencies]`, locked versions)
 
@@ -237,7 +238,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **189 tests pass** (unit, integration,
+* `cargo test --workspace`: **226 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -301,7 +302,12 @@ Order and mandatory interfaces:
    (`write_aiger`) on picorv32/ibex with `eda_verify::cec`/`sec`.
 3. **`eda-liberty`** — Liberty parser (NLDM, power tables; CCS optional),
    units in `eda_core::units`.
-4. **`eda-synth`** (stage 5) — passes per contract: balance, SOP-balance,
+4. **`eda-synth`** (stage 5) — **done** (track A, milestone A2; API in
+   `docs/api-contracts.md`, decisions in ADR-017, results in `README.md`
+   and `docs/parallel/STATUS-A.md`). Deferred: SOP balancing (after the
+   mapper), don't-care resubstitution, MIG algebra and retiming.
+   Original brief:
+   passes per contract: balance, SOP-balance,
    rewrite (NPN-4 library from `eda_ir::npn`), refactor, resub with
    SAT don't-cares (`eda_sat::SatBackend`), `fraig` (`eda_verify::fraig`),
    `dch` (choices), exact synthesis, MIG algebra, retiming; scripts
