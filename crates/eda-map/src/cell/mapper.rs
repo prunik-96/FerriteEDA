@@ -77,8 +77,8 @@ pub struct CellMapOptions {
     pub cut_size: usize,
     /// Cuts kept per class `C` (ABC `&nf -C`, default 16).
     pub cut_limit: usize,
-    /// Area-flow rounds after the delay round (ABC `&nf -F` minus one:
-    /// default 3).
+    /// Area-flow rounds after the delay round (default 6; ABC `&nf -F 4`
+    /// is three). More rounds keep reducing area at a small cost in time.
     pub flow_rounds: usize,
     /// Exact-area rounds (ABC `&nf -A`, default 2).
     pub exact_rounds: usize,
@@ -97,7 +97,7 @@ impl Default for CellMapOptions {
         Self {
             cut_size: 6,
             cut_limit: 16,
-            flow_rounds: 3,
+            flow_rounds: 6,
             exact_rounds: 2,
             area_only: false,
             delay_target: None,
@@ -474,7 +474,11 @@ impl<'a> Mapper<'a> {
                             *b = (a, f, s);
                         }
                     };
-                match cut.size() {
+                match if t == 0 || t == u64::MAX {
+                    0
+                } else {
+                    cut.size()
+                } {
                     0 => {
                         let v = t != 0;
                         for c in 0..2 {
@@ -509,12 +513,16 @@ impl<'a> Mapper<'a> {
                                     cut: ci as u16,
                                     mat: mi,
                                 };
-                                let (a, f) = self.eval_match_d(cut, x);
-                                consider_d(&mut bd, c, a, f, s);
                                 if first {
+                                    let (a, f) = self.eval_match_d(cut, x);
+                                    consider_d(&mut bd, c, a, f, s);
                                     consider_a(&mut ba, c, a, f, s);
                                 } else {
+                                    // As `Nf_ManCutMatchOne`, D and A both
+                                    // see the leaves' A where it meets the
+                                    // required time.
                                     let (a, f) = self.eval_match_a(cut, x, req[c]);
+                                    consider_d(&mut bd, c, a, f, s);
                                     consider_a(&mut ba, c, a, f, s);
                                 }
                             }
@@ -868,7 +876,11 @@ impl<'a> Mapper<'a> {
                             *best = (area, a, s);
                         }
                     };
-                    match cut.size() {
+                    match if t == 0 || t == u64::MAX {
+                        0
+                    } else {
+                        cut.size()
+                    } {
                         0 => {
                             let v = (t != 0) ^ c;
                             try_sel(self, Sel::Const(v), 0.0, &mut best);

@@ -213,3 +213,19 @@ fn epfl_designs_map_equivalently() {
         );
     }
 }
+
+#[test]
+fn constant_cuts_with_leaves_are_constants() {
+    // Found by `random_graphs_map_equivalently`: a node whose function is
+    // constant has a one-leaf cut with a constant truth table (the cut
+    // engine keeps the leaves of constant cuts); it is not a wire.
+    let (lib, m, _) = library();
+    let g = random_aig(209_636, 3, 27, false);
+    let opts = CellMapOptions {
+        cut_size: 3,
+        cut_limit: 2,
+        ..CellMapOptions::default()
+    };
+    let r = map_cells(&g, m, lib, &opts).unwrap();
+    check_netlist(lib, &g, &r.netlist);
+}

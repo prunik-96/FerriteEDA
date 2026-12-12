@@ -14,7 +14,12 @@
 //! `tests/data/cells.genlib`. `--dch` maps the output of `eda-synth`'s
 //! `dch` (structural choices) instead of the input; `--area` maps for
 //! area only (compare with `amap`); `--out` keeps the BLIF files.
-#![allow(clippy::print_stdout, clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::print_stdout,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::semicolon_if_nothing_returned
+)]
 
 use eda_core::FileId;
 use eda_ir::io::read_aiger;
@@ -61,14 +66,36 @@ fn main() {
     let mut abc_bin: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
     let (mut use_super, mut use_dch, mut area_only, mut relax) = (false, false, false, 0.0f32);
+    let (mut flow_rounds, mut exact_rounds, mut cut_limit) = (None, None, None);
+    let mut pin_perm = true;
+    let mut sg_levels = SupergateOptions::default().max_levels;
+    let (mut per_class, mut sg_inputs) = (
+        SupergateOptions::default().max_per_class,
+        SupergateOptions::default().max_inputs,
+    );
     while let Some(a) = args.next() {
         match a.as_str() {
             "--lib" => lib_path = args.next().expect("--lib FILE").into(),
             "--abc" => abc_bin = Some(args.next().expect("--abc PATH").into()),
             "--out" => out_dir = Some(args.next().expect("--out DIR").into()),
             "--supergates" => use_super = true,
+            "--per-class" => {
+                per_class = args.next().expect("--per-class N").parse().expect("number")
+            }
+            "--sg-levels" => {
+                sg_levels = args.next().expect("--sg-levels N").parse().expect("number")
+            }
+            "--sg-inputs" => {
+                sg_inputs = args.next().expect("--sg-inputs N").parse().expect("number")
+            }
             "--dch" => use_dch = true,
             "--area" => area_only = true,
+            "--no-perm" => pin_perm = false,
+            "--flow" => flow_rounds = Some(args.next().expect("--flow N").parse().expect("number")),
+            "--exact" => {
+                exact_rounds = Some(args.next().expect("--exact N").parse().expect("number"))
+            }
+            "--cuts" => cut_limit = Some(args.next().expect("--cuts N").parse().expect("number")),
             "--relax" => {
                 relax = args
                     .next()
@@ -84,12 +111,21 @@ fn main() {
     let (lib, _) = read_genlib(&text, FileId::from_raw(0)).expect("genlib");
     let t = Instant::now();
     let sg = if use_super {
-        supergates(&lib, &SupergateOptions::default())
+        supergates(
+            &lib,
+            &SupergateOptions {
+                max_per_class: per_class,
+                max_inputs: sg_inputs,
+                max_levels: sg_levels,
+                ..SupergateOptions::default()
+            },
+        )
     } else {
         Vec::new()
     };
     let nsg = sg.len();
-    let matcher = Matcher::new(&lib, sg).expect("library usable for mapping");
+    let matcher =
+        Matcher::with_pin_permutations(&lib, sg, pin_perm).expect("library usable for mapping");
     println!(
         "library {} ({} cells, {nsg} supergates, {} variants) prepared in {:.2} s",
         lib_path.display(),
@@ -97,10 +133,14 @@ fn main() {
         matcher.num_matches(),
         t.elapsed().as_secs_f64()
     );
+    let d = CellMapOptions::default();
     let opts = CellMapOptions {
         area_only,
         delay_relax: relax,
-        ..CellMapOptions::default()
+        flow_rounds: flow_rounds.unwrap_or(d.flow_rounds),
+        exact_rounds: exact_rounds.unwrap_or(d.exact_rounds),
+        cut_limit: cut_limit.unwrap_or(d.cut_limit),
+        ..d
     };
     let tmp = out_dir.clone().unwrap_or_else(std::env::temp_dir);
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -111,10 +151,10 @@ fn main() {
         .collect();
     files.sort();
     println!(
-        "| design | ANDs | area | delay | time (s) | CEC | ABC &nf area | delay | ABC map area | delay | ABC amap area | delay | ABC eval of ours | ABC cec |"
+        "| design | ANDs | area | delay | time (s) | CEC | ABC &nf area | delay | &nf -p area | delay | map area | delay | amap area | delay | ABC eval of ours | ABC cec |"
     );
-    println!("|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---|---|");
-    let mut tot = [0.0f64; 9];
+    println!("|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|");
+    let mut tot = [0.0f64; 11];
     for f in files {
         let name = f.file_stem().unwrap().to_string_lossy().into_owned();
         let g = read_aiger(&std::fs::read(&f).unwrap()).unwrap();
@@ -153,9 +193,18 @@ fn main() {
         if let Some(bin) = &abc_bin {
             let l = lib_path.display();
             let fp = f.display();
-            let pre = if use_dch { "dch; " } else { "" };
+            let (nf_pre, pre) = if use_dch {
+                ("&dch; ", "dch; ")
+            } else {
+                ("", "")
+            };
             let runs = [
-                format!("read_genlib {l}; read {fp}; strash; {pre}&get -n; &nf; &put; print_stats"),
+                format!(
+                    "read_genlib {l}; read {fp}; strash; &get -n; {nf_pre}&nf; &put; print_stats"
+                ),
+                format!(
+                    "read_genlib {l}; read {fp}; strash; &get -n; {nf_pre}&nf -p; &put; print_stats"
+                ),
                 format!("read_genlib {l}; read {fp}; strash; {pre}map; print_stats"),
                 format!("read_genlib {l}; read {fp}; strash; {pre}amap; print_stats"),
             ];
@@ -165,9 +214,6 @@ fn main() {
                         let _ = write!(row, " {:.1} | {:.2} |", r.area, r.delay);
                         tot[3 + 2 * i] += r.area;
                         tot[4 + 2 * i] += r.delay;
-                        if i == 0 {
-                            tot[2] += 0.0;
-                        }
                         let _ = r.secs;
                     }
                     None => row += " ? | ? |",
@@ -212,7 +258,7 @@ fn main() {
         }
     }
     println!(
-        "total: ours area {:.1} delay {:.2} time {:.2} s; ABC &nf {:.1} / {:.2}; map {:.1} / {:.2}; amap {:.1} / {:.2}",
-        tot[0], tot[1], tot[2], tot[3], tot[4], tot[5], tot[6], tot[7], tot[8]
+        "total: ours area {:.1} delay {:.2} time {:.2} s; ABC &nf {:.1} / {:.2}; &nf -p {:.1} / {:.2}; map {:.1} / {:.2}; amap {:.1} / {:.2}",
+        tot[0], tot[1], tot[2], tot[3], tot[4], tot[5], tot[6], tot[7], tot[8], tot[9], tot[10]
     );
 }

@@ -144,6 +144,7 @@ pub fn shrink_support(t: u64) -> (u64, [u8; MAX_CELL_INPUTS], usize) {
 /// variants by function.
 #[derive(Clone, Debug)]
 pub struct Matcher {
+    pin_permutations: bool,
     gates: Vec<Gate>,
     table: FxHashMap<u64, (u32, u32)>,
     matches: Vec<Match>,
@@ -182,6 +183,21 @@ impl Matcher {
     /// [`LibraryError`] if the library has no inverter or no AND-like
     /// two-input gate.
     pub fn new(lib: &Library, extra: Vec<Gate>) -> Result<Self, LibraryError> {
+        Self::with_pin_permutations(lib, extra, true)
+    }
+
+    /// As [`Matcher::new`]; with `pin_permutations == false` only the first
+    /// pin assignment (in permutation order) of each gate is kept per
+    /// function and leaf phases, as ABC `&nf` without `-p`: fewer variants,
+    /// pin delays ignored.
+    ///
+    /// # Errors
+    /// As [`Matcher::new`].
+    pub fn with_pin_permutations(
+        lib: &Library,
+        extra: Vec<Gate>,
+        pin_permutations: bool,
+    ) -> Result<Self, LibraryError> {
         let inverter = lib.inverter().ok_or(LibraryError::NoInverter)?;
         let inv = lib.cell(inverter);
         let mut gates: Vec<Gate> = Vec::new();
@@ -195,6 +211,7 @@ impl Matcher {
         }
         gates.extend(extra);
         let mut m = Self {
+            pin_permutations,
             gates,
             table: FxHashMap::default(),
             matches: Vec::new(),
@@ -261,6 +278,12 @@ impl Matcher {
                         keys.push(t);
                         Vec::new()
                     });
+                    if !self.pin_permutations
+                        && b.iter()
+                            .any(|x| x.gate == cand.gate && x.phase == cand.phase)
+                    {
+                        continue;
+                    }
                     if !b.iter().any(|x| x.dominates(&cand)) {
                         b.retain(|x| !cand.dominates(x));
                         b.push(cand);
