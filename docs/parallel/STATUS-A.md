@@ -22,7 +22,9 @@
   gives 341 gate outputs; all 341 have the same function and area in
   `eda-liberty`'s model. Next for A: the Liberty adapter in `eda-map`
   (take functions as `eda_liberty::BoolExpr`: Liberty binds `^` tighter
-  than AND, genlib the other way) and sky130hd mapping.
+  than AND, genlib the other way) and sky130hd mapping: under way as A3.4
+  in one agent session on `claude/a3-4-sky130` (NLDM-derived delays as
+  ABC `read_lib`, NLDM timing as ABC `stime`, ADR-021).
 
 ## A1 — `eda-egraph` (done)
 
