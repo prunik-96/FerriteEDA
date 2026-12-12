@@ -1,0 +1,279 @@
+# Public API contracts
+
+Status legend: **frozen** — implemented, changes need an ADR with a
+migration section; **planned** — the contract later chats implement. Planned
+signatures may gain fields/variants (all option structs and enums are
+`#[non_exhaustive]` or have `Default`), but the shapes below are binding.
+
+Common rules for every crate:
+
+* Inputs are borrowed (`&Aig`), results are owned; no global state; no
+  `Rc`/`RefCell`/`Arc<Mutex<_>>` in data structures.
+* Fallible operations return `Result<_, CrateError>` (`thiserror`); panics
+  only on violated documented preconditions (`# Panics` sections), never
+  on user data.
+* Determinism: equal inputs + options (including `seed`) give bit-identical
+  results for any thread count (ADR-015).
+* Every long-running call has a resource bound in its options and reports
+  "unknown"/partial results instead of running unbounded.
+
+## eda-sat — frozen
+
+```rust
+// Literals: Var(u32) 0-based; Lit = 2·var + negated. MAX_VARS = 2^30.
+pub struct Var(u32);   impl Var { pub const fn new(i: u32) -> Self; pub const fn pos(self) -> Lit; pub const fn neg(self) -> Lit; pub const fn lit(self, positive: bool) -> Lit; pub const fn index(self) -> usize; }
+pub struct Lit(u32);   impl Lit { pub const fn new(v: Var, negated: bool) -> Self; pub const fn var(self) -> Var; pub const fn is_negated(self) -> bool; pub const fn code(self) -> u32; pub fn from_dimacs(d: i64) -> Option<Self>; pub fn to_dimacs(self) -> i64; }  // impl Not
+pub enum SolveResult { Sat, Unsat, Unknown }
+pub enum SatError { UnknownVariable{..}, Parse{..}, Io(io::Error), Backend(String) }
+
+pub struct SolverConfig { pub heuristic: Heuristic /* Vsids|Lrb|Chb */, pub restarts: RestartPolicy /* Glucose | Luby{unit} | Hybrid */,
+    pub seed: u64, pub inprocessing: bool, pub subsumption: bool, pub elimination: bool, pub vivification: bool, /* … */ }
+impl Solver {
+    pub fn new() -> Self;                         pub fn with_config(cfg: SolverConfig) -> Self;
+    pub fn new_var(&mut self) -> Var;             pub fn ensure_vars(&mut self, n: usize);  // # Panics if n > MAX_VARS
+    pub fn add_clause(&mut self, lits: &[Lit]) -> bool;   // creates variables on demand; false ⇒ formula UNSAT
+    pub fn freeze(&mut self, v: Var);  pub fn melt(&mut self, v: Var);  pub fn is_eliminated(&self, v: Var) -> bool;
+    pub fn solve(&mut self) -> SolveResult;       pub fn solve_with(&mut self, assumptions: &[Lit]) -> SolveResult;
+    pub fn value(&self, l: Lit) -> Option<bool>;  pub fn model(&self) -> Option<&[bool]>;  pub fn fixed(&self, l: Lit) -> Option<bool>;
+    pub fn core(&self) -> &[Lit];                 pub fn failed(&self, l: Lit) -> bool;
+    pub fn set_proof(&mut self, p: Proof);        pub fn take_proof(&mut self) -> Option<Proof>;
+    pub fn set_conflict_limit(&mut self, l: Option<u64>);  pub fn set_propagation_limit(&mut self, l: Option<u64>);
+    pub fn interrupt_handle(&self) -> Arc<AtomicBool>;     pub fn stats(&self) -> &SolverStats;
+    pub fn num_vars(&self) -> usize; pub fn num_clauses(&self) -> usize; pub fn num_learnts(&self) -> usize; pub fn is_ok(&self) -> bool;
+}
+pub trait SatBackend {   // implemented by Solver and (feature "cadical") CadicalBackend
+    fn name(&self) -> &'static str;  fn new_var(&mut self) -> Var;  fn num_vars(&self) -> usize;
+    fn add_clause(&mut self, lits: &[Lit]) -> bool;  fn solve_with(&mut self, assumptions: &[Lit]) -> SolveResult;
+    fn value(&self, lit: Lit) -> Option<bool>;  fn failed(&self, lit: Lit) -> bool;  fn freeze(&mut self, var: Var);
+    fn set_conflict_limit(&mut self, limit: Option<u64>);  fn solve(&mut self) -> SolveResult { self.solve_with(&[]) }
+}
+pub fn parse_dimacs(text: &str, strict: bool) -> Result<Cnf, SatError>;  pub fn write_dimacs(cnf: &Cnf) -> String;
+pub fn check_drat(cnf: &Cnf, steps: &[ProofStep]) -> Result<(), DratError>;  pub fn parse_drat(bytes: &[u8]) -> Result<Vec<ProofStep>, SatError>;
+impl Proof { pub fn to_writer(w: Box<dyn Write + Send>, f: ProofFormat /* Text|Binary */) -> Self; pub fn in_memory() -> Self; pub fn steps(&self) -> &[ProofStep]; }
+pub mod generate { random_ksat, pigeonhole, xor_gate, xor_chain_miter }
+```
+
+Contract:
+
+1. **Incrementality.** Clauses may be added between calls; assumptions hold
+   for one call only. Learnt clauses are kept across calls.
+2. **Models.** After `Sat`, `value`/`model` describe a total assignment
+   satisfying every added clause (eliminated variables are reconstructed).
+   They are invalidated by the next `add_clause`/`solve*`.
+3. **Cores.** After `Unsat` from `solve_with(A)`, `core() ⊆ A` and
+   `formula ∧ core()` is unsatisfiable; `failed(l) ⇔ l ∈ core()`. If the
+   formula alone is unsatisfiable, `core()` is empty and `is_ok()` is false.
+4. **Elimination.** Variables that occur in assumptions are frozen
+   automatically for that call; variables used across calls by a client
+   (e.g. an encoder's frame variables) must be `freeze`d, or they may be
+   eliminated (and are reactivated if they reappear in a clause).
+5. **Limits.** Conflict/propagation limits and the interrupt flag yield
+   `Unknown`; the solver remains usable.
+6. **Proofs.** With a proof attached, every derived clause and deletion is
+   logged; for UNSAT without assumptions the proof ends with the empty
+   clause and is accepted by `check_drat` and `drat-trim`. Inprocessing is
+   proof-producing (BVE logs resolvents and deletions; RAT reactivation is
+   valid DRAT).
+7. **Thread model.** `Solver: Send`, not shared; parallel portfolios use one
+   solver per thread.
+
+## eda-egraph — implemented (track A, milestone A1)
+
+Equality saturation over AIG windows with `egg` (ADR-016), returning a
+rewritten AIG or choice nodes (ADR-005).
+
+```rust
+pub struct Leaf(pub u32);                 // `x3` in rule and expression text
+pub struct Signal(pub u32);               // `s0`: a shared node of the window, free to use
+egg::define_language! { pub enum BoolLang { "!" = Not(Id), "&" = And([Id; 2]), "|" = Or([Id; 2]), "^" = Xor([Id; 2]),
+    "maj" = Maj([Id; 3]), "mux" = Mux([Id; 3]), Const(bool), Var(Leaf), Sig(Signal) } }
+
+pub const MAX_LEAVES: usize = 16;
+pub struct TtAnalysis { .. }              // egg::Analysis, Data = truth table over the leaves
+impl TtAnalysis { pub fn new(leaves: u32, functional: bool) -> Self; pub fn add_signal(&mut self, table: Box<[u64]>) -> Signal;
+                  pub fn leaves(&self) -> u32; pub fn is_unsound(&self) -> bool; }
+
+pub struct WindowOptions { pub max_leaves: usize /* 8, ≤ 16 */, pub max_nodes: usize /* 32 */, pub max_windows: usize,
+                           pub min_nodes: usize /* 2 */, pub shared: bool /* true */ }
+pub struct Window { pub root: AigNode, pub leaves: Vec<AigNode>, pub interior: Vec<AigNode> /* root last */, pub shared: Vec<AigNode> }
+pub fn windows(aig: &Aig, opts: &WindowOptions) -> Result<Vec<Window>, EgraphError>; // disjoint interiors, topological
+
+pub struct RuleSpec { pub name: &'static str, pub lhs: &'static str, pub rhs: &'static str, pub both_ways: bool }
+pub const BOOLEAN_RULES: &[RuleSpec]; pub const MAJORITY_RULES: &[RuleSpec];
+pub type BoolRewrite = egg::Rewrite<BoolLang, TtAnalysis>;
+pub fn rules::build(specs: &[RuleSpec]) -> Result<Vec<BoolRewrite>, EgraphError>;
+pub enum RuleSet { Boolean, BooleanMajority, Custom(Vec<BoolRewrite>) }
+
+pub struct Metrics { pub ands: u32, pub depth: u32 }
+pub struct Candidate<'a> { pub aig: &'a Aig, pub root: AigLit, pub leaf_arrival: &'a [u32], pub metrics: Metrics, pub original: Metrics }
+pub trait CostModel: Sync { fn cost(&self, c: &Candidate<'_>) -> u64; }   // lower is better
+pub struct AreaCost; pub struct DepthThenArea; pub struct AreaKeepDepth;  // built-ins
+
+pub struct SaturationLimits { pub nodes: usize /* 4000 */, pub iterations: usize /* 3 */, pub time: Option<Duration> /* None */ }
+pub struct EgraphOptions { pub windows: WindowOptions, pub rules: RuleSet, pub limits: SaturationLimits, pub functional: bool,
+                           pub random_candidates: usize /* 0 */, pub seed: u64, pub passes: usize /* 1 */, pub verify: bool }
+pub struct EgraphReport { pub ands_before: usize, pub ands_after: usize, pub depth_before: u32, pub depth_after: u32, pub windows: usize,
+                          pub saturated: usize, pub improved: usize, pub choices_added: usize, pub rejected: usize,
+                          pub egraph_nodes: usize, pub egraph_classes: usize }
+pub enum EgraphError { Options(String), Rule { name: String, message: String }, Ir(IrError), Verify(VerifyError) }
+pub fn optimize(aig: &Aig, opts: &EgraphOptions, cost: &dyn CostModel) -> Result<(Aig, EgraphReport), EgraphError>;
+pub fn to_choices(aig: &mut Aig, opts: &EgraphOptions) -> Result<EgraphReport, EgraphError>;
+```
+
+Contract: windows are deterministic and topologically ordered; the
+interior of a window (nodes only it uses) is freed by a replacement, its
+shared nodes stay and are offered to saturation as free signals. Every
+merge is checked by the truth-table analysis, so `RuleSet::Custom` rules
+need not be sound: a window whose e-graph saw an unsound merge is left
+unchanged and counted in `rejected`. Every chosen candidate is checked
+against the window's cone by exhaustive simulation over the leaves (and
+by `eda_verify::cec` with `verify`). `optimize` clears choices, compacts,
+splices from the outputs towards the inputs, and replaces a root only if
+the cost model prefers the candidate as measured in the graph at that
+moment (new ANDs vs the root's MFFC, exact levels): `AreaCost` and
+`AreaKeepDepth` never increase the AND count, `AreaKeepDepth` and
+`DepthThenArea` never increase depth. `to_choices` keeps the outputs and
+adds the best candidates under `AreaCost` and `DepthThenArea` as choices;
+`Aig::check` holds afterwards, including acyclicity with each class taken
+as one node. Results are identical for any number of threads.
+
+Differences from the plan: `CostModel` ranks rebuilt candidates rather
+than summing e-node costs (sharing and strash make sums inexact);
+`LearnedCost` moves to `eda-ml`; `egglog` and `RuleSet::BooleanArith` are
+not provided (`BooleanMajority` adds the MIG axioms instead); `windows`
+returns a `Result` and windows have `shared` nodes; `SaturationLimits`
+fields are `nodes`, `iterations`, `time: Option<Duration>`; no `Emit`
+option (two functions instead).
+
+## eda-synth — implemented (track A, milestone A2)
+
+Technology-independent optimisation passes over `eda_ir::Aig` with an
+ABC-compatible script language; the pass registry is the action space of
+the synthesis RL agent.
+
+Implemented (A2):
+
+```rust
+pub enum SynthError { Script { position: usize, message: String }, Verification { pass: &'static str, message: String },
+                      InvalidArgument(String), Ir(IrError), Verify(VerifyError), Egraph(EgraphError) }
+#[repr(u16)] #[non_exhaustive]
+pub enum PassId { Balance = 0, Rewrite = 1, Refactor = 2, Resub = 3, Fraig = 4, Egraph = 5, Dch = 6 }   // append-only; ALL, index(), from_index(), pass()
+pub struct Budget { pub time: Option<Duration>, pub conflicts: Option<u64> }
+pub enum VerifyMode { Off, Sampled { words: usize } /* default, 16 */, Full }   // Full: eda_verify::cec (latch controls lowered on both sides)
+pub struct PassCtx { pub seed: u64, pub budget: Budget, pub verify: VerifyMode, pub stats: PhaseStats, pub cancel: CancellationToken, pub deadline: Option<Instant> }
+impl PassCtx { pub fn new() -> Self; pub fn should_stop(&self) -> bool }
+pub trait Pass: Send + Sync + Debug {
+    fn id(&self) -> PassId;
+    fn name(&self) -> &'static str;                                 // "b", "rw", "rf", "rs", "fraig", "eg", "dch"
+    fn flags(&self) -> &'static str;                                // accepted option letters: "l", "lz", "lzK", "lKN", "C", "l", "C"
+    fn run(&self, aig: &mut Aig, opts: &PassOptions, ctx: &mut PassCtx) -> Result<(), SynthError>;
+}
+pub struct PassOptions { pub keep_levels: bool /* true */, pub zero_cost: bool, pub cut_size: Option<u32>, pub max_nodes: Option<u32>, pub conflicts: Option<u64> }
+pub struct Step { pub pass: PassId, pub options: PassOptions }      // Display prints script syntax, round-trips through parse_script
+pub struct PassReport { pub pass: PassId, pub ands: (usize, usize), pub depth: (u32, u32), pub time: Duration, pub stopped: bool }
+pub const ALIASES: &[(&str, &str)];                                 // resyn, resyn2, resyn2rs, compress2rs (ABC's text)
+pub fn registry() -> &'static [&'static dyn Pass];
+pub fn parse_script(text: &str) -> Result<Vec<Step>, SynthError>;   // "b; rw -l; rs -K 6 -N 2; resyn2", `;`/newlines, `#` comments
+pub fn run_pass(aig: &mut Aig, step: &Step, ctx: &mut PassCtx) -> Result<PassReport, SynthError>;
+pub fn run_script(aig: &mut Aig, steps: &[Step], ctx: &mut PassCtx) -> Result<Vec<PassReport>, SynthError>;
+pub fn run(aig: &mut Aig, script: &str, ctx: &mut PassCtx) -> Result<Vec<PassReport>, SynthError>;
+
+// Passes (unit structs implementing Pass) and their functions:
+pub struct Balance;  pub fn balance(aig: &mut Aig, min_levels: bool) -> Result<(), SynthError>;
+pub struct Rewrite;  pub fn rewrite(aig: &mut Aig, keep_levels: bool, zero_cost: bool, ctx: &PassCtx) -> Result<RewriteStats, SynthError>;
+pub struct Refactor; pub fn refactor(aig: &mut Aig, k: usize, keep_levels: bool, zero_cost: bool, ctx: &PassCtx) -> Result<RefactorStats, SynthError>;
+pub struct Resub;    pub fn resub(aig: &mut Aig, k: usize, n: usize, keep_levels: bool, ctx: &PassCtx) -> Result<ResubStats, SynthError>;
+pub struct Fraig;    pub struct Egraph;
+pub struct Dch;      pub fn dch(aig: &mut Aig, conflicts: u64, ctx: &PassCtx) -> Result<DchStats, SynthError>;   // keeps choices
+pub struct DchStats { pub union_ands: usize, pub classes: usize, pub choices: usize, pub rejected: usize }
+
+// Exact synthesis (≤ 6 inputs):
+pub struct SmallAig { pub inputs: u8, pub ands: Vec<[u8; 2]>, pub output: u8 }   // num_ands(), depth(), truth()
+pub struct ExactOptions { pub max_gates: usize, pub min_gates: usize, pub max_depth: Option<u32>, pub conflicts: Option<u64>,
+                          pub solutions: usize, pub enumeration_conflicts: Option<u64> }
+pub struct ExactResult { pub gates: usize, pub optimal: bool, pub structures: Vec<SmallAig> }
+pub fn exact_aig(tt: u64, inputs: usize, opts: &ExactOptions) -> Result<Option<ExactResult>, SynthError>;
+```
+
+`eda-ir` additions used here (frozen crate, track A): `Aig::map_sinks`;
+`npn::{transform_from_canonical, NpnTransform::{inverse, place_leaves},
+Structure { ands, output } (num_ands, depth, truth, build,
+build_transformed), NpnClass { function, min_ands, proven, structures },
+library(), class_of}`; `canonicalize_with_transform` is now `O(1)`.
+
+Differences from the plan below: `PassCtx` owns its `PhaseStats` (no
+lifetime); options travel in `PassOptions` per `Step` (ABC flags) instead
+of per-pass structs, so one `PassId` covers `rw`/`rwz` etc.; `run` returns
+`()` and `run_pass` builds the report; `parse_script` returns steps and
+`resyn2()`/`compress2rs()` are script aliases; `Dch` has a conflict
+limit only (snapshots are fixed to ABC's); `SopBalance`,
+`ExactSynthesis` (as a pass), `MigAlgebra` and `Retime` are not provided
+yet (ADR-017).
+
+Plan:
+
+```rust
+pub struct Budget { pub time: Option<Duration>, pub conflicts: Option<u64> }
+pub enum VerifyMode { Off, Sampled { words: usize }, Full }          // Full = eda_verify::cec after each pass
+pub struct PassCtx<'a> { pub seed: u64, pub budget: Budget, pub verify: VerifyMode, pub stats: &'a mut PhaseStats, pub cancel: CancellationToken }
+pub trait Pass: Send + Sync {
+    fn id(&self) -> PassId;                                         // stable across versions (RL action ids)
+    fn name(&self) -> &'static str;                                 // ABC-style mnemonic: "b", "rw", "rwz", "rf", "rs", "fraig", "dch", …
+    fn run(&self, aig: &mut Aig, ctx: &mut PassCtx<'_>) -> Result<PassReport, SynthError>;
+}
+pub struct PassReport { pub pass: PassId, pub ands: (usize, usize), pub depth: (u32, u32), pub time: Duration }
+
+// Passes (each also a struct with options + Default):
+pub struct Balance;       pub struct SopBalance { pub cut_size: usize };
+pub struct Rewrite { pub zero_cost: bool, pub use_choices: bool };    // NPN-4 library, cuts from eda_ir::cuts
+pub struct Refactor { pub max_inputs: usize, pub zero_cost: bool };
+pub struct Resub { pub cut_size: usize, pub max_divisors: usize, pub odc_levels: u32 };   // windows + SAT don't cares
+pub struct Fraig(pub eda_verify::FraigOptions);
+pub struct Dch { pub sim_words: usize, pub conflicts: u64 };          // choice network via Aig::add_choice
+pub struct ExactSynthesis { pub max_inputs: usize /* ≤ 6 */ };        // SAT-based, eda_sat::SatBackend
+pub struct MigAlgebra;    pub struct Retime { pub mode: RetimeMode /* MinPeriod | MinArea */ };
+
+pub fn registry() -> &'static [&'static dyn Pass];
+pub fn parse_script(text: &str) -> Result<Vec<PassId>, SynthError>;   // "b; rw; rf; b; rw; rwz; b; rfz; rwz; b"
+pub fn resyn2() -> Vec<PassId>;  pub fn compress2rs() -> Vec<PassId>;
+pub fn run_script(aig: &mut Aig, script: &[PassId], ctx: &mut PassCtx<'_>) -> Result<Vec<PassReport>, SynthError>;
+```
+
+Contract: every pass preserves the combinational function of all outputs
+and next-state functions (latch count and order unchanged except `Retime`,
+which preserves sequential behaviour from the reset state); passes leave
+the AIG `check()`-clean and compacted; `PassId` numbering is append-only.
+Quality targets (from the master prompt): AND count and depth on EPFL not
+worse than ABC `resyn2` / `dch; if`.
+
+## eda-ml — planned (chat 5, stage 12)
+
+Graph features, model inference (`candle` default, `ort` feature) and
+predictors used by the flow, the e-graph extractor and the RL
+environment.
+
+```rust
+pub struct FeatureSpec { pub node: Vec<NodeFeature>, pub edge: Vec<EdgeFeature>, pub version: u32 }
+pub struct GraphTensor {                                  // COO, row-major, see docs/rl-env-plan.md
+    pub num_nodes: usize, pub node_dim: usize, pub x: Vec<f32>,                 // [num_nodes × node_dim]
+    pub edge_index: Vec<i64>,                                                     // [2 × num_edges], src row then dst row
+    pub edge_dim: usize, pub edge_attr: Vec<f32>,                                 // [num_edges × edge_dim]
+    pub global: Vec<f32>,
+}
+pub fn aig_features(aig: &Aig, spec: &FeatureSpec) -> GraphTensor;               // O(n + e), deterministic node order = node index
+
+pub trait Model: Send + Sync {
+    fn spec(&self) -> &FeatureSpec;
+    fn predict(&self, g: &GraphTensor) -> Result<Prediction, MlError>;          // Prediction { graph: Vec<f32>, node: Option<Vec<f32>> }
+}
+pub enum Runtime { Candle, Ort }
+pub fn load_model(path: &Path, runtime: Runtime) -> Result<Box<dyn Model>, MlError>;   // safetensors / ONNX + spec sidecar
+pub struct TimingPredictor(Box<dyn Model>);  pub struct CongestionPredictor(Box<dyn Model>);
+pub struct ExtractionCostModel(Box<dyn Model>);   // implements eda_egraph::CostModel via cached per-class scores
+```
+
+Contract: feature extraction is a pure function of the graph and `spec`
+(versioned; a model refuses a mismatching spec with `MlError::Spec`);
+inference is CPU-deterministic with a fixed intra-op thread count; models
+never mutate designs — they only score; every ML-guided decision has a
+classical fallback selected when a model is absent.

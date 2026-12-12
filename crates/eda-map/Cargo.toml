@@ -1,0 +1,30 @@
+[package]
+name = "eda-map"
+description = "FerriteEDA technology mapping: priority-cut LUT mapping and standard-cell mapping of And-Inverter Graphs with structural choices, area recovery and equivalence-checked results."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+eda-core.workspace = true
+eda-ir.workspace = true
+eda-query.workspace = true
+eda-verify.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+eda-core.workspace = true
+eda-synth.workspace = true
+proptest.workspace = true
+criterion.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "lut"
+harness = false
