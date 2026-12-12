@@ -123,3 +123,13 @@ Every row names the module that implements it.
 | Area recovery: area flow, exact local area by MFFC reference/dereference, under required times | one cut pass each, plus the MFFC of each evaluated cut | `O(n)` | Cong, Wu, Ding, FPGA 1999; Mishchenko, Chatterjee, Brayton, FPGA 2006; ABC `If_CutAreaFlow`, `If_CutAreaDerefed` | `lut` |
 | Required-time propagation over the mapping | `O(edges of the mapping)` | `O(n)` | ABC `If_ManComputeRequired` | `lut` |
 | LUT → AIG (ISOP of the function or its complement), BLIF `.names` writer | `O(Σ cubes · K)` | `O(cubes)` | Minato, 1992; Morreale, 1970 | `lut::network` |
+
+### eda-map — cell mapping
+
+| Algorithm | Time | Memory | Source | Module |
+|---|---|---|---|---|
+| Genlib reader; Boolean expressions by shunting-yard (`!`/`'` > AND > XOR > OR), diagnostics with spans | `O(n)` for `n` bytes, any nesting | `O(n)` | SIS genlib; ABC `mioRead.c`, `mioParse.c`; Dijkstra 1961 | `cell::genlib`, `cell::expr` |
+| Boolean matching: every gate expanded into all `k!·2^k` input permutations and leaf phases, hashed by truth table; dominance among variants with equal leaf phases | build `O(Σ_g k_g!·2^k_g·k_g)`; lookup `O(1)` expected | one entry per non-dominated variant | ABC `&nf` (`Nf_StoDeriveMatches`) | `cell::matching` |
+| Supergates: level-wise tree compositions of cells, dominance by area and sorted pin delays within an NP class | bounded by `max_candidates`; `k!·2^k` per NP canonical form | `O(supergates)` | Mishchenko, Chatterjee, Brayton, Wang, Kam, Kravets, IWLS/ICCAD 2005; ABC `super` | `cell::supergate` |
+| Cell mapping on priority cuts: both phases, best-delay and best-area-flow implementations, delay round, area flow under required times, exact local area by reference counting, choices | `O(n·C·v)` per round for `v` variants per function (+ fanout-free cones in exact rounds) | `O(n·C)` cuts + `O(n)` per phase | ABC `&nf` (`giaNf.c`); Mishchenko et al. 2005, FPGA 2006; Chatterjee et al. ICCAD 2005 (choices) | `cell::mapper` |
+| Mapped network: AIG rebuild from cell expressions, mapped BLIF (`.gate`), netlist export | `O(cells + fanins)` | `O(cells + fanins)` | — | `cell::netlist` |

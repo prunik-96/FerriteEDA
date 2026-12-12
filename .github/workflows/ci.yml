@@ -98,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aiger_ascii, aiger_binary, blif, dimacs_solve, drat_parse]
+        target: [aiger_ascii, aiger_binary, blif, dimacs_solve, drat_parse, genlib]
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install nightly --profile minimal

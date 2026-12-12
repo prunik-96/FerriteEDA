@@ -246,7 +246,7 @@ the AIG `check()`-clean and compacted; `PassId` numbering is append-only.
 Quality targets (from the master prompt): AND count and depth on EPFL not
 worse than ABC `resyn2` / `dch; if`.
 
-## eda-map — implemented in part (track A, milestone A3)
+## eda-map — implemented (track A, milestone A3)
 
 Technology mapping of `eda_ir::Aig` with structural choices. Shared base:
 `class_order` and `class_lit` (classes visited as one node each, in a
@@ -377,6 +377,62 @@ Contract.
 * `LutNetwork::to_aig` keeps the input, latch and output order and names;
   `check_equivalence` runs `eda_verify::cec` against the choice-free
   original; `to_blif` reads back with `eda_ir::io::read_blif` and in ABC.
+
+### `eda_map::cell` (A3.3)
+
+Standard-cell mapping of `eda_ir::Aig` (with choices) onto a library of
+combinational cells (`eda_map::cell`). Implemented (A3.3):
+
+* `Library` is built from genlib (`read_genlib`) or, later, from Liberty
+  (`Library::push`). Cells: ≤ 6 inputs, single output, function as `Expr`
+  and `truth`; inverter, buffer, constants identified. `read_genlib`
+  never panics; all problems are diagnostics with spans (errors make it
+  fail after the whole file was read; latches, wide gates, unused pins and
+  repeated gates are warnings and skipped).
+* `Matcher::new(&lib, supergates)` expands cells (full support, ≥ 2
+  inputs) and the given gates into all variants. It fails without an
+  inverter or without an AND-like two-input gate.
+* `map_cells(&aig, &matcher, &lib, &opts)` returns a `CellNetlist` with the
+  AIG's inputs and outputs in order and `CellMapStats` (area and delay of
+  the netlist, rounds). Contract: the netlist is equivalent to the AIG
+  (outputs read the class literal of choice networks); its delay is at
+  most the delay of the delay round (or `delay_target`, or the relaxed
+  delay); the result is deterministic.
+* `CellNetlist::to_aig` rebuilds the network for CEC; `to_blif` writes a
+  mapped BLIF that ABC reads after `read_genlib` (outputs that are
+  constants, inputs or repeated signals get a constant or buffer cell,
+  counted in the second return value); `read_mapped_blif` reads it back;
+  `to_netlist` exports to `eda_ir::netlist::Netlist` (leaf cells with the
+  library's pin names).
+
+```rust
+// eda_map::cell — library model and genlib (A3.3a)
+pub const MAX_CELL_INPUTS: usize = 6;   pub struct CellId;   pub enum PinPhase { Inv, NonInv, Unknown }
+pub struct Pin { name, phase, load, max_load, rise_block, rise_fanout, fall_block, fall_fanout }  // delay() = max(rise_block, fall_block)
+pub struct Cell { name, area, output, pins: Vec<Pin>, expr: Expr, truth: u64 }       // num_inputs, has_full_support
+pub struct Library;  // new(name), push(Cell)->Result<CellId, CellDefError>, cells, cell, len, cell_by_name, inverter/buffer/const0/const1
+pub enum ExprOp { Const(bool), Var(u8), Not, And, Or, Xor }   pub struct Expr;  // from_ops, ops, num_vars, remap, truth, eval_words, build(aig, inputs), to_genlib
+pub fn parse_expr(text, file, base) -> Result<ParsedExpr, Diagnostic>;              // iterative shunting-yard, GENLIB010
+pub fn read_genlib(text: &str, file: FileId) -> Result<(Library, Diagnostics), GenlibError>;  // GENLIB0xx diagnostics with spans
+pub fn write_genlib(lib: &Library) -> String;
+// matching and supergates (A3.3b, A3.3c)
+pub struct Gate { num_inputs, truth, area, delay: [f32; 6], nodes: Vec<GateNode> }   // from_cell, root, is_cell, eval_words, compose_truth
+pub struct Match { gate, perm: [u8; 6], phase, num_leaves, area, delay: [f32; 6] }   // dominates (same leaf phases)
+pub struct Matcher;  // new(lib, extra_gates), with_pin_permutations(lib, extra, bool), lookup(truth)->&[Match], lookup_range, matches,
+                     // gates, gate, num_matches, num_functions, inverter(_area/_delay), buffer, constants
+pub enum LibraryError { NoInverter, NoAnd2 }
+pub struct SupergateOptions { max_inputs: 5, max_levels: 2, max_area, max_delay, max_per_class: 4, max_candidates }
+pub fn supergates(lib, &SupergateOptions) -> Vec<Gate>;   pub fn np_canonical(t, k) -> u64;   pub fn permute(t, perm) -> u64;
+// mapping (A3.3d)
+pub struct CellMapOptions { cut_size: 6, cut_limit: 16, flow_rounds: 6, exact_rounds: 2, area_only: false, delay_target: None, delay_relax: 0.0 }
+pub fn map_cells(aig: &Aig, matcher: &Matcher, lib: &Library, opts: &CellMapOptions) -> Result<CellMapping, MapError>;
+pub struct CellMapping { netlist: CellNetlist, stats: CellMapStats { area, delay, cells, inverters, classes, cuts, rounds: Vec<RoundStats> } }
+pub enum CellError { Library(LibraryError), Sequential, Unmapped(AigNode), Netlist(NetlistError) }   // MapError::Cell(#[from])
+pub enum Signal { Const(bool), Input(u32), Cell(u32) }
+pub struct CellNetlist;  // new, add_cell, add_output, num_inputs, num_cells, cell, fanins, outputs, area, arrivals, delay, cell_counts,
+                         // to_aig(lib) (for eda_verify::cec), to_blif(lib, model) (mapped BLIF, .gate), to_netlist(lib, module)
+pub fn read_mapped_blif(text: &str, lib: &Library) -> Option<CellNetlist>;
+```
 
 ## eda-ml — planned (chat 5, stage 12)
 
