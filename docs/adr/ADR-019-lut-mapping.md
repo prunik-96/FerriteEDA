@@ -65,7 +65,18 @@ a mapper that re-ranks cuts every pass with its own costs.
   slack. With `portfolio` (default) area recovery also runs from the
   first delay pass's mapping, and the smaller final mapping is kept. This
   costs about 1.5× the time (1.5 s for the 15 EPFL designs against ABC's
-  1.9 s) and is deterministic.
+  1.9 s) and is deterministic. In area-only mode the second branch starts
+  from a delay-ranked first pass instead of the area-flow-ranked one
+  (`priority`: 258 → 221 LUTs).
+* **Edge tie-breaking off.** ABC breaks area ties by edges (`-e`, its
+  default) and expands/reduces mapped cuts after every pass
+  (`If_ManImproveMapping`). ABC's `if -v` trace on `priority` shows the
+  same three delay passes as ours (268, 307, 290 LUTs), then 272 / 221 /
+  219, against our 279 / 266 / 263 on that branch. With edge tie-breaking
+  (`LutParams::edge`) we reach 225 / 222 there, but the EPFL total rises
+  from 18,035 to 18,829 LUTs (`multiplier`, `square`, `voter`, `sin`
+  lose up to 14 %), so it is an option, off by default. Expansion and
+  reduction gain 1–2 LUTs per design in ABC's trace and is not done.
 * **Result.** `LutNetwork`: SoA LUTs in topological order (CSR fanins,
   replicated `u64` truth tables), outputs and latches. Complemented
   outputs are materialised, so LUT counts are what a netlist needs: a LUT
@@ -89,9 +100,9 @@ a mapper that re-ranks cuts every pass with its own costs.
 * EPFL (LUTs / sum of depths; ABC `ff1075f`): input 18,035/348 vs ABC
   19,708/348; our `resyn2` 17,354/309 vs ABC `resyn2` 18,447/313; our
   `dch` 17,401/300 vs ABC `dch` 18,809/304; area-only after `dch`
-  16,228/550 vs 18,477/676. Remaining per-design gaps are listed in
+  16,094/540 vs 18,477/676. Remaining per-design gaps are listed in
   `docs/parallel/STATUS-A3.2.md`.
 * Not done: LUT libraries with per-size area and pin delays (ABC
-  `read_lut`), edge or power recovery (`-e`, `-p`), cut expansion and
-  reduction (`-r`), sequential mapping with retiming. The cost hooks of
+  `read_lut`), power recovery (`-p`), cut expansion and reduction,
+  sequential mapping with retiming. The cost hooks of
   `CutRanking` admit all of them without changing the engine.
