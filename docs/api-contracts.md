@@ -448,6 +448,54 @@ pub struct CellNetlist;  // new, add_cell, add_output, num_inputs, num_cells, ce
 pub fn read_mapped_blif(text: &str, lib: &Library) -> Option<CellNetlist>;
 ```
 
+## eda-liberty — implemented (track B, milestone B1)
+
+Contract of `docs/parallel-plan.md` §2, kept exactly; additions and
+normalisation rules in ADR-030.
+
+* `parse_liberty(text, file) -> Result<Library, LibertyError>`: whole
+  library or one error with a span; no panics; O(n).
+* Units: every time ps, capacitance fF, power mW, voltage V, internal
+  power energy fJ, area µm² (as written), whatever the `*_unit`
+  attributes are (`Library::units` records the factors).
+* `Library::combinational()`: cells that are not `dont_use`, have no state
+  group, exactly one `Output` and no `Inout` pin, and whose output has a
+  `function` and no `three_state`; declaration order.
+* `Cell::pins`: inputs first (declaration order), then the rest.
+  `Pin::function` is over input-pin indices; `BoolExpr::truth_table(n)`
+  with `n = Cell::num_inputs()` is the cell function (variables `≥ n` read
+  as 0; panics only for `n > 16`).
+* `Lut::lookup(slew, load)`: `index_1` slew (ps), `index_2` load (fF),
+  bilinear, linear extrapolation outside, exact on grid points; empty
+  index = independent of that variable. Constraint tables:
+  `lookup_constraint(related, constrained)`.
+* `Sequential`: §2 summary fields plus the full Liberty expressions over
+  cell variables (`pins.len() + k` = `Cell::state_vars[k]`).
+* `LibertyError::to_diagnostic(file)`: primary label at the error span.
+
+```rust
+pub fn parse_liberty(text: &str, file: FileId) -> Result<Library, LibertyError>;
+pub struct Library { pub name, pub cells: IndexVec<CellId, Cell>, pub nom_voltage: Volt, pub nom_temperature: f64, pub nom_process: f64,
+                     pub units: LibraryUnits, pub default_max_transition: Option<Ps> }   // cell(name), combinational(), name_map()
+pub struct Cell { pub name, pub area /* µm² */, pub dont_use, pub pins: Vec<Pin> /* inputs first */, pub leakage: Mw, pub sequential: Option<Sequential>,
+                  pub state_vars, pub leakage_states: Vec<LeakageState>, pub footprint, pub clock_gating }  // num_inputs, pin, outputs, is_tri_state, is_combinational
+pub struct Pin { pub name, pub direction: PinDirection{Input,Output,Inout,Internal}, pub capacitance: Ff, pub max_capacitance: Option<Ff>,
+                 pub function: Option<BoolExpr> /* over inputs */, pub timing: Vec<TimingArc>, pub state_function, pub three_state: Option<BoolExpr>,
+                 pub rise_capacitance, pub fall_capacitance: Option<Ff>, pub max_transition: Option<Ps>, pub is_clock: bool, pub internal_power: Vec<InternalPower> }
+pub enum BoolExpr { Const(bool), Pin(u32), Not(Box<_>), And(Vec<_>), Or(Vec<_>), Xor(Vec<_>) }
+  // truth_table(n) -> TruthTable, try_truth_table, parse(text, resolve) -> Result<_, ExprError>, eval, support, depth, as_literal, to_liberty; MAX_EXPR_DEPTH = 256
+pub struct TimingArc { pub related_pin: u32, pub sense: TimingSense{Positive,Negative,NonUnate}, pub kind: TimingType /* all Liberty timing_types */,
+                       pub cell_rise, cell_fall, rise_transition, fall_transition, rise_constraint, fall_constraint: Option<Lut>,
+                       pub related_output_pin: Option<u32>, pub when: Option<BoolExpr> }
+pub struct Lut { pub index_1 /* slew ps */, pub index_2 /* load fF | constrained slew ps */, pub values /* row-major; ps or fJ */, pub variables: [TableVariable; 2] }
+  // lookup(slew: Ps, load: Ff) -> Ps, lookup_constraint(related: Ps, constrained: Ps) -> Ps, interpolate(x1, x2) -> f64, scalar(v)
+pub struct Sequential { pub clock_pin, data_pin, output_pin: u32, pub edge: ClockEdge, pub reset, set: Option<(u32, bool)>, pub kind: SequentialKind{FlipFlop,Latch,Statetable},
+                        pub state: Option<u32>, pub inverted_output_pin: Option<u32>, pub next_state, clocked_on, clear, preset: Option<BoolExpr>,
+                        pub clear_preset_var1/2: Option<ClearPresetValue>, pub statetable: Option<Statetable> }
+pub struct LibraryUnits; pub struct LeakageState { when, power: Mw }; pub struct InternalPower { related_pin, when, rise_power, fall_power, power };
+pub enum LibertyError { Syntax, UnexpectedEof, Unit, UnknownPin, Expression, Number, Semantic, Unsupported, TooLarge }  // span(), code(), to_diagnostic(file)
+```
+
 ## eda-ml — planned (chat 5, stage 12)
 
 Graph features, model inference (`candle` default, `ort` feature) and

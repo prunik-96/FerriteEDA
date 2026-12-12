@@ -22,9 +22,9 @@ Cargo.toml  Cargo.lock  rust-toolchain.toml  rustfmt.toml  clippy.toml  deny.tom
 LICENSE-APACHE  LICENSE-MIT  README.md  HANDOFF.md
 .github/workflows/ci.yml        ci/bench-compare.sh
 supply-chain/{config.toml,audits.toml,imports.lock}      # cargo-vet
-docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-020}
-docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.1,HANDOFF-A3.1,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3}.md
-fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse,genlib}.rs}
+docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-020,ADR-030}
+docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.1,HANDOFF-A3.1,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3,STATUS-B,HANDOFF-B}.md
+fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse,genlib,liberty}.rs}
 crates/eda-core/src/{lib,arena,bitset,diag,hash,index,intern,par,rng,telemetry,units}.rs
 crates/eda-query/src/lib.rs   tests/incremental_props.rs
 crates/eda-ir/src/{lib,lit,aig,builder,analysis,cuts,npn,tt,sim,power,netlist,error}.rs  src/aig/choice.rs
@@ -43,6 +43,9 @@ crates/eda-map/src/{lib,error,order,cuts,lut}.rs  src/lut/network.rs
 crates/eda-map/src/cell/{mod,library,expr,genlib,gate,matching,supergate,mapper,netlist}.rs
 crates/eda-map/tests/{lut_props,lut_epfl,cell_genlib,cell_match,cell_supergate,cell_map}.rs  tests/data/cells.genlib
 crates/eda-map/benches/{lut,cell_map}.rs  examples/{epfl_lut,epfl_cell}.rs   fuzz/fuzz_targets/genlib.rs
+crates/eda-liberty/src/{lib,error,syntax,expr,lut,model,semantic}.rs
+crates/eda-liberty/tests/{sky130,errors,props,semantic}.rs  tests/data/{sky130_fd_sc_hd_excerpt.lib,LICENSE,NOTICE}
+crates/eda-liberty/benches/liberty.rs   fuzz/fuzz_targets/liberty.rs
 ```
 
 ## 3. Public API (signatures only; frozen)
@@ -222,6 +225,20 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
   delay round (or the given target). Deterministic, single-threaded.
   `to_blif` output is read by ABC after `read_genlib` (`.gate` lines,
   inputs `pi<i>`, outputs `po<i>`).
+* **Liberty.** `parse_liberty` never panics and never recurses over the
+  input's nesting (flat SoA syntax tree; shunting-yard expressions with a
+  height limit of 256). All values are normalised at parse time: ps, fF,
+  mW, V, fJ (internal power), area as written (µm²). `Cell::pins` lists
+  inputs first in declaration order, then the other pins; `pg_pin` and
+  `test_cell` pins are not pins. `Pin::function` is over input indices and
+  set only for functions of inputs; other expressions use cell variables
+  (`i < pins.len()` = pin, `pins.len() + k` = state variable `k`).
+  `Lut` is normalised so `index_1` is the related-pin transition and
+  `index_2` the load (or constrained transition); `lookup` is exact on
+  grid points, bilinear inside, linear extrapolation outside.
+  `related_pin : "A B"` gives one arc per pin. Every error carries a span.
+  Liberty expression precedence is `!`/`'` > `^` > AND > OR (unlike
+  genlib).
 * **Errors.** Libraries: `thiserror` enums, no panics on input data;
   binaries/examples: `anyhow`. `#![forbid(unsafe_code)]` everywhere.
 
@@ -249,6 +266,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 018 | dch: choice graph rebuilt in topological order over representatives (one cycle-check direction), epoch-stamped marks, unchecked class transfer in compact, own equivalence sweep with cut-based proofs; ABC's snapshots; factoring memo in `rf` |
 | 019 | `eda-map`: one priority-cut engine with choices ranked by the mapper (`CutRanking`), flat recycled arena; LUT flow = ABC `if` (delay, preprocessing, area flow, exact area under required times) plus a portfolio branch; complemented outputs materialised |
 | 020 | `eda-map` cell mapping: genlib library model (load-independent pin delays), `&nf`-style Boolean matching of all pin permutations and phases with phase-aware dominance, supergates, ABC `&nf` flow (D/A per phase, area flow, exact area) on the shared cut engine, mapped BLIF for ABC cross-checks |
+| 030 | `eda-liberty`: hand-written iterative lexer/parser (flat SoA tree, spans), semantic model normalised to ps/fF/mW at parse time, Liberty precedence, cell variables for state expressions, transposed NLDM tables, explicit `Unsupported` for buses/banks/3-D tables |
 
 ## 6. Dependencies (`[workspace.dependencies]`, locked versions)
 
@@ -270,7 +288,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **291 tests pass** (unit, integration,
+* `cargo test --workspace`: **314 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -332,8 +350,12 @@ Order and mandatory interfaces:
    (`Netlist::to_aig`); diagnostics via `eda_core::diag`; incremental
    elaboration through `eda_query::Engine`. Golden equivalence vs Yosys
    (`write_aiger`) on picorv32/ibex with `eda_verify::cec`/`sec`.
-3. **`eda-liberty`** — Liberty parser (NLDM, power tables; CCS optional),
-   units in `eda_core::units`.
+3. **`eda-liberty`** — **done** (track B, milestone B1; API in
+   `docs/api-contracts.md`, decisions in ADR-030, status in
+   `docs/parallel/STATUS-B.md`). sky130_fd_sc_hd tt (12.8 MB, 428 cells)
+   reads in 38.9 ms (ABC `read_lib` 130 ms); functions and areas agree
+   with ABC on every combinational output. Original brief: Liberty
+   parser (NLDM, power tables; CCS optional), units in `eda_core::units`.
 4. **`eda-synth`** (stage 5) — **done** (track A, milestone A2; API in
    `docs/api-contracts.md`, decisions in ADR-017, results in `README.md`
    and `docs/parallel/STATUS-A.md`). Deferred: SOP balancing (after the
