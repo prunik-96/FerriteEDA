@@ -43,14 +43,14 @@ Operating-point table, rows "ours" (ABC rows unchanged):
 |---|---:|---:|---:|
 | ours, default | 119,872.5 | 1364.80 | 1.5 s |
 | ours, `--relax 1` | 110,060.5 | 1376.40 | 1.5 s |
-| ours, `--relax 1.6` | RELAX16 | | |
+| ours, `--relax 1.6` | 108,801.5 | 1384.90 | 1.7 s |
 | ours, `--no-perm` | 112,867.0 | 1418.00 | 1.2 s |
 | ours, `--delay-start` (ABC's start cover) | 123,246.0 | 1364.80 | 1.5 s |
 | ours, `--supergates` | 119,189.0 | 1206.50 | 2.7 s |
 | ours, `--supergates --relax 5` | 106,359.5 | 1265.50 | 3.0 s |
 | ours, `--area` | 100,429.0 | 1941.70 | 1.7 s |
 | ours, `--dch` | 108,057.0 | 1097.50 | 2.5 s |
-| ours, `--dch --supergates` | DCHSG | | |
+| ours, `--dch --supergates` | 110,996.0 | 944.00 | 4.0 s |
 
 New closing paragraph (replaces "Against the goal …"):
 
@@ -79,15 +79,24 @@ Rows "ours" of the `-G 250` table:
 | ours, default | **334,075.4** | **145,669.8** |
 | ours, `--relax 1` | 317,026.6 | 146,966.5 |
 | ours, `--supergates` | 335,304.1 | 133,183.0 |
-| ours, `--supergates --relax 2` | SKYSG2 | |
+| ours, `--supergates --relax 2` | 308,463.3 | 144,615.1 |
 | ours, `--area` | 280,764.3 | 217,282.6 |
-| ours, `--dch` | SKYDCH | |
+| ours, `--dch` | **310,849.4** | 115,611.6 |
 
 Replace "with the NLDM-derived library our default is 2.6 % faster at
 +1.2 % area, and with supergates or choices below `&nf` in both" by
 "with the NLDM-derived library our default is below `&nf` in both
 (−2.2 % area, −0.2 % NLDM delay; the whole relaxation curve dominates
-`&nf -R`), with supergates 8.8 % faster at −1.8 % area". Mapping time
+`&nf -R`), with supergates 8.8 % faster at −1.8 % area; with choices 7.4 % smaller
+than `&dch; &nf` and 4.5 % faster". Note for the bold marks: the old
+highlighted `--supergates --relax 2` point (325,846.3 / 135,708.5) is not
+dominated by a new one — the new `--supergates` is 2.9 % larger and 1.9 %
+faster, the new `--supergates --relax 2` 5.3 % smaller and 6.6 % slower
+in NLDM delay (the mapper's own delay is the same; NLDM depends on the
+cover's loads). Likewise `--dch`: −4.6 % area, +0.6 % NLDM delay against
+the old 325,704.9 / 114,911.1. ABC's `topo; stime` of our BLIFs
+reproduces our area and NLDM delay on all 15 designs, and ABC `cec`
+proves them. Mapping time
 3.0 s for the 15 designs; supergates 5.1 s (10.8 s before).
 
 ## 3. HANDOFF.md §4 (Cell mapping invariant)

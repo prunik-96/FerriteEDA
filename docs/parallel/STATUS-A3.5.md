@@ -123,7 +123,8 @@ Totals, area / delay, time; genlib first, sky130 where run. "old" = A3.4.
 | ours, `--supergates --relax 2` | 110,743.0 / 1,228.70 | 308,463.3 / 144,615.1, 5.6 s (old 325,846.3 / 135,708.5) |
 | ours, `--supergates --relax 5` | 106,359.5 / 1,265.50 (old 115,586.5 / 1,264.2) | |
 | ours, `--area` | 100,429.0 / 1,941.70 (old 100,729.0 / 1,942.4) | 280,764.3 / 217,282.6 (old 286,957.7 / 226,864.1) |
-| ours, `--dch` | 108,057.0 / 1,097.50 (old 114,816.5 / 1,097.5) | |
+| ours, `--dch` | 108,057.0 / 1,097.50 (old 114,816.5 / 1,097.5) | 310,849.4 / 115,611.6 (old 325,704.9 / 114,911.1; ABC `&dch; &nf` 335,654.4 / 121,114.8) |
+| ours, `--dch --supergates` | 110,996.0 / 944.00, 4.0 s (old 113,904.5 / 944.0, 7.7 s) | |
 
 Verdict:
 
@@ -158,11 +159,20 @@ Verdict:
   `multiplier` start test; matcher split test.
 * Untouched: `cuts.rs`, `lut*` (LUT results identical).
 
+On sky130 one old point is not dominated: `--supergates --relax 2`
+(325,846.3 / 135,708.5) against the new `--supergates` (+2.9 % area,
+−1.9 % delay) and the new `--supergates --relax 2` (−5.3 % area, +6.6 %
+NLDM delay); the mapper's own load-independent delay is kept in all
+cases, NLDM moves with the cover's loads. ABC's evaluation of our BLIFs
+(`print_stats` / `topo; stime`) reproduces our numbers on all 15 designs
+on both libraries (genlib: up to the known output buffers of i2c and
+square) and ABC `cec` proves them.
+
 ## 5. Gates
 
-`ci/local.sh`: see the commit message of the final commit (fmt, clippy,
-tests, doc, fuzz build; msrv/deny/vet skipped when the tool is missing in
-the container).
+`ci/local.sh`: fmt, fmt-fuzz, clippy (pedantic, `-D warnings`), tests,
+doc and fuzz build pass; msrv, cargo-deny and cargo-vet are skipped (the
+1.88 toolchain and the two tools are not installed in this container).
 
 ## 6. Notes
 
