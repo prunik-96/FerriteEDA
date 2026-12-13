@@ -342,8 +342,8 @@ impl Matcher {
 
     /// As [`Self::lookup_range`], split into the variants of library cells
     /// and those of the extra gates (supergates), in this order: the
-    /// mapper looks at supergates only where cells are not fast enough
-    /// ([`super::CellMapOptions::lazy_supergates`]).
+    /// mapper's area-flow rounds look at supergates only where cells are
+    /// not fast enough ([`super::CellMapOptions::lazy_supergates`]).
     ///
     /// Complexity: `O(1)` expected.
     #[must_use]

@@ -9,8 +9,8 @@ use eda_core::{DetRng, FileId};
 use eda_ir::io::read_aiger;
 use eda_ir::{Aig, AigLit};
 use eda_map::cell::{
-    CellMapOptions, CellNetlist, Library, Matcher, RecoveryStart, Signal, SupergateOptions, map_cells,
-    read_genlib, read_mapped_blif, supergates,
+    CellMapOptions, CellNetlist, Library, Matcher, RecoveryStart, Signal, SupergateOptions,
+    map_cells, read_genlib, read_mapped_blif, supergates,
 };
 use eda_verify::{CecOptions, CecVerdict, cec};
 use proptest::prelude::*;
@@ -258,7 +258,12 @@ fn area_flow_start_keeps_the_target_and_saves_area() {
     assert!(a.stats.delay <= a.stats.required + 1e-3);
     // The start cover misses the target; the flow rounds repair it.
     assert!(a.stats.rounds[1].delay > a.stats.required);
-    assert!(a.stats.area < 0.99 * d.stats.area, "{} vs {}", a.stats.area, d.stats.area);
+    assert!(
+        a.stats.area < 0.99 * d.stats.area,
+        "{} vs {}",
+        a.stats.area,
+        d.stats.area
+    );
 }
 
 #[test]

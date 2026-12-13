@@ -46,9 +46,9 @@
 //!    area of its maximum fanout-free cone (reference counting) that meets
 //!    the required time (`Nf_ManComputeMappingEla`).
 //!
-//! Supergates are looked at in every round of the delay round but, with
-//! [`CellMapOptions::lazy_supergates`], in area recovery only for phases
-//! that no library cell implements within the required time.
+//! Supergates are looked at in the delay round and the exact-area rounds
+//! but, with [`CellMapOptions::lazy_supergates`], in area-flow rounds only
+//! for phases that no library cell implements within the required time.
 //!
 //! The cover is turned into a [`CellNetlist`] (supergates expanded into
 //! their cells). Area recovery only takes implementations that meet the
@@ -101,7 +101,8 @@ pub struct CellMapOptions {
     /// is three). More rounds keep reducing area at a small cost in time
     /// (and repair the delay of the area-flow start cover).
     pub flow_rounds: usize,
-    /// Exact-area rounds (ABC `&nf -A`, default 2).
+    /// Exact-area rounds (ABC `&nf -A`; default 3, ABC 2 with an early
+    /// stop; the third gains about 0.1–0.3 % area, ADR-022).
     pub exact_rounds: usize,
     /// Map for area only: no required times (as ABC `amap`).
     pub area_only: bool,
@@ -114,11 +115,12 @@ pub struct CellMapOptions {
     /// The cover area recovery starts from (default
     /// [`RecoveryStart::AreaFlow`]).
     pub start: RecoveryStart,
-    /// Area-flow and exact-area rounds look at the variants of supergates
-    /// (extra gates of the [`Matcher`]) only for phases that no library
-    /// cell implements within the required time (default `true`). The
-    /// delay round always looks at all of them. Without supergates this
-    /// changes nothing.
+    /// Area-flow rounds look at the variants of supergates (extra gates of
+    /// the [`Matcher`]) only for phases that no library cell implements
+    /// within the required time (default `true`); the delay round and the
+    /// exact-area rounds look at all of them. About 2.5× faster with
+    /// supergates at about 1 % more area (ADR-022). Without supergates
+    /// this changes nothing.
     pub lazy_supergates: bool,
 }
 
@@ -148,7 +150,7 @@ impl Default for CellMapOptions {
             cut_size: 6,
             cut_limit: 16,
             flow_rounds: 6,
-            exact_rounds: 2,
+            exact_rounds: 3,
             area_only: false,
             delay_target: None,
             delay_relax: 0.0,
@@ -951,9 +953,8 @@ impl<'a> Mapper<'a> {
 
     /// An exact-area round (`Nf_ManComputeMappingEla`). In odd rounds,
     /// classes outside the cover offer their A instead of their D to the
-    /// cones that pull them in (`Nf_ManResetMatches`). With
-    /// [`CellMapOptions::lazy_supergates`], supergates are tried only for
-    /// a phase that no cell implements within its required time.
+    /// cones that pull them in (`Nf_ManResetMatches`). All variants are
+    /// tried, supergates included.
     fn exact_round(&mut self, round: usize) {
         if round & 1 == 1 {
             for oi in 0..self.order.len() {
@@ -989,78 +990,64 @@ impl<'a> Mapper<'a> {
                 let _ = self.ref_cone(n, c, cur, false);
                 let mut best = (INF, self.sel_arrival(n, c, cur), cur);
                 let ncuts = self.engine.cuts(n).len();
-                let lazy = self.opts.lazy_supergates;
-                for pass in 0..2 {
-                    if pass == 1 && (!lazy || best.0 < INF) {
-                        break;
-                    }
-                    for ci in 0..ncuts {
-                        let cut = self.engine.cuts(n)[ci];
-                        let t = cut.truth();
-                        memo.clear();
-                        let try_sel =
-                            |me: &mut Self, s: Sel, a: f32, best: &mut (f32, f32, Sel)| {
+                for ci in 0..ncuts {
+                    let cut = self.engine.cuts(n)[ci];
+                    let t = cut.truth();
+                    memo.clear();
+                    let try_sel = |me: &mut Self, s: Sel, a: f32, best: &mut (f32, f32, Sel)| {
+                        if a > req + EPS {
+                            return;
+                        }
+                        let area = me.ref_cone(n, c, s, true);
+                        let _ = me.ref_cone(n, c, s, false);
+                        if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
+                            *best = (area, a, s);
+                        }
+                    };
+                    match if t == 0 || t == u64::MAX {
+                        0
+                    } else {
+                        cut.size()
+                    } {
+                        0 => {
+                            let v = (t != 0) ^ c;
+                            try_sel(self, Sel::Const(v), 0.0, &mut best);
+                        }
+                        1 => {
+                            let compl = t != VAR_MASKS[0];
+                            let lit = cut.leaves()[0].lit_with(compl ^ c);
+                            let a = self.arr[lit.raw() as usize];
+                            try_sel(self, Sel::Wire(lit), a, &mut best);
+                        }
+                        _ => {
+                            let key = if c { !t } else { t };
+                            for mi in self.m.lookup_range(key) {
+                                let x = self.m.matches()[mi as usize];
+                                if x.area > best.0 + EPS {
+                                    continue;
+                                }
+                                let a = self.eval_match(&cut, &x);
                                 if a > req + EPS {
-                                    return;
+                                    continue;
                                 }
-                                let area = me.ref_cone(n, c, s, true);
-                                let _ = me.ref_cone(n, c, s, false);
-                                if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
-                                    *best = (area, a, s);
-                                }
-                            };
-                        match if t == 0 || t == u64::MAX {
-                            0
-                        } else {
-                            cut.size()
-                        } {
-                            0 | 1 if pass == 1 => {}
-                            0 => {
-                                let v = (t != 0) ^ c;
-                                try_sel(self, Sel::Const(v), 0.0, &mut best);
-                            }
-                            1 => {
-                                let compl = t != VAR_MASKS[0];
-                                let lit = cut.leaves()[0].lit_with(compl ^ c);
-                                let a = self.arr[lit.raw() as usize];
-                                try_sel(self, Sel::Wire(lit), a, &mut best);
-                            }
-                            _ => {
-                                let key = if c { !t } else { t };
-                                let [cells, sgs] = self.m.lookup_split(key);
-                                let range = match (pass, lazy) {
-                                    (0, true) => cells,
-                                    (0, false) => cells.start..sgs.end,
-                                    _ => sgs,
+                                let s = Sel::Gate {
+                                    cut: ci as u16,
+                                    mat: mi,
                                 };
-                                for mi in range {
-                                    let x = self.m.matches()[mi as usize];
-                                    if x.area > best.0 + EPS {
-                                        continue;
-                                    }
-                                    let a = self.eval_match(&cut, &x);
-                                    if a > req + EPS {
-                                        continue;
-                                    }
-                                    let s = Sel::Gate {
-                                        cut: ci as u16,
-                                        mat: mi,
-                                    };
-                                    // Variants differing only in the pin
-                                    // assignment have the same cone area.
-                                    let area = if let Some(&(_, _, ar)) =
-                                        memo.iter().find(|&&(g, p, _)| g == x.gate && p == x.phase)
-                                    {
-                                        ar
-                                    } else {
-                                        let ar = self.ref_cone(n, c, s, true);
-                                        let _ = self.ref_cone(n, c, s, false);
-                                        memo.push((x.gate, x.phase, ar));
-                                        ar
-                                    };
-                                    if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
-                                        best = (area, a, s);
-                                    }
+                                // Variants differing only in the pin
+                                // assignment have the same cone area.
+                                let area = if let Some(&(_, _, ar)) =
+                                    memo.iter().find(|&&(g, p, _)| g == x.gate && p == x.phase)
+                                {
+                                    ar
+                                } else {
+                                    let ar = self.ref_cone(n, c, s, true);
+                                    let _ = self.ref_cone(n, c, s, false);
+                                    memo.push((x.gate, x.phase, ar));
+                                    ar
+                                };
+                                if area < best.0 - EPS || (area <= best.0 + EPS && a < best.1) {
+                                    best = (area, a, s);
                                 }
                             }
                         }
