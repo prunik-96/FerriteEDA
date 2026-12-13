@@ -438,9 +438,14 @@ pub enum LibraryError { NoInverter, NoAnd2 }
 pub struct SupergateOptions { max_inputs: 5, max_levels: 2, max_area, max_delay, max_per_class: 4, max_candidates }
 pub fn supergates(lib, &SupergateOptions) -> Vec<Gate>;   pub fn np_canonical(t, k) -> u64;   pub fn permute(t, perm) -> u64;
 // mapping (A3.3d)
-pub struct CellMapOptions { cut_size: 6, cut_limit: 16, flow_rounds: 6, exact_rounds: 2, area_only: false, delay_target: None, delay_relax: 0.0 }
+pub struct CellMapOptions { cut_size: 6, cut_limit: 16, flow_rounds: 6, exact_rounds: 3, area_only: false, delay_target: None, delay_relax: 0.0,
+                         start: RecoveryStart::AreaFlow, lazy_supergates: true }   // A3.5, ADR-022
+#[non_exhaustive] pub enum RecoveryStart { DelayCover /* ABC */, #[default] AreaFlow }
 pub fn map_cells(aig: &Aig, matcher: &Matcher, lib: &Library, opts: &CellMapOptions) -> Result<CellMapping, MapError>;
-pub struct CellMapping { netlist: CellNetlist, stats: CellMapStats { area, delay, cells, inverters, classes, cuts, rounds: Vec<RoundStats> } }
+pub struct CellMapping { netlist: CellNetlist, stats: CellMapStats { area, delay, required /* ∞ in area-only mode */, cells, inverters, classes, cuts, rounds: Vec<RoundStats> } }
+// RoundStats::kind: "delay" | "start" | "flow" | "exact";  Matcher::lookup_split(truth) -> [Range<u32>; 2] (cells' variants, then supergates'), num_cell_gates()
+// Contract (A3.5): for every start, stats.delay <= stats.required; rounds[0] is the delay round (delay-optimal delay);
+// with AreaFlow, rounds[1] is the start cover (its delay may exceed required).
 pub enum CellError { Library(LibraryError), Sequential, Unmapped(AigNode), Netlist(NetlistError) }   // MapError::Cell(#[from])
 pub enum Signal { Const(bool), Input(u32), Cell(u32) }
 pub struct CellNetlist;  // new, add_cell, add_output, num_inputs, num_cells, cell, fanins, outputs, area, arrivals, delay, cell_counts,

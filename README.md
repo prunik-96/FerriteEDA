@@ -399,28 +399,29 @@ and by ABC `ff1075f` on the same genlib (`read_genlib`; `strash`; then
 `&get -n; &nf; &put`, `&nf -p`, `map` or `amap`; `print_stats`). Every
 result of ours is proven equivalent to its input with `eda_verify::cec`
 and, as a mapped BLIF, by ABC `cec`; ABC's `print_stats` of our BLIF
-reproduces our delay and, up to output buffers, our area. Counting convention: our area is the area of the cells of the `CellNetlist`; the mapped BLIF adds a buffer for each output that is an input or repeats another output's driver (and a constant cell for constant outputs), so ABC's `print_stats` of our BLIF is larger by exactly those cells: on the 15 designs 124,482.0 instead of 124,459.5 (i2c +21.0, square +1.5; delay identical, all others equal). Area / delay, default options (delay-
-optimal, all pin permutations, no supergates); bold: the smaller area
+reproduces our delay and, up to output buffers, our area. Counting convention: our area is the area of the cells of the `CellNetlist`; the mapped BLIF adds a buffer for each output that is an input or repeats another output's driver (and a constant cell for constant outputs), so ABC's `print_stats` of our BLIF is larger by exactly those cells: on the 15 designs 119,895.0 instead of 119,872.5 (i2c +21.0, square +1.5; delay identical, all others equal). Area / delay, default options (delay-
+optimal, all pin permutations, no supergates, area recovery from the
+area-flow cover, ADR-022); bold: the smaller area
 among ours and `&nf`.
 
 | Design | ANDs | ours | ABC `&nf` | `&nf -p` | `map` | `amap` |
 |---|---:|---:|---:|---:|---:|---:|
-| adder | 1,020 | **1,434.5** / 198.90 | 1,529.0 / 198.90 | 1,619.0 / 198.90 | 1,432.5 / 198.90 | 1,339.5 / 331.40 |
-| arbiter | 11,839 | 13,238.5 / 68.50 | **13,238.0** / 68.60 | 13,238.5 / 68.50 | 12,824.0 / 68.50 | 17,463.0 / 119.90 |
+| adder | 1,020 | **1,431.5** / 198.90 | 1,529.0 / 198.90 | 1,619.0 / 198.90 | 1,432.5 / 198.90 | 1,339.5 / 331.40 |
+| arbiter | 11,839 | 13,269.5 / 68.50 | **13,238.0** / 68.60 | 13,238.5 / 68.50 | 12,824.0 / 68.50 | 17,463.0 / 119.90 |
 | bar | 3,336 | 3,729.0 / 11.20 | 3,729.0 / 11.40 | 3,729.0 / 11.20 | 3,731.0 / 11.20 | 3,219.0 / 14.00 |
-| cavlc | 693 | **805.0** / 13.80 | 815.5 / 14.10 | 819.5 / 13.80 | 827.0 / 13.80 | 787.0 / 19.60 |
+| cavlc | 693 | **808.0** / 13.80 | 815.5 / 14.10 | 819.5 / 13.80 | 827.0 / 13.80 | 787.0 / 19.60 |
 | ctrl | 172 | 182.5 / 7.40 | **178.5** / 7.70 | 183.5 / 7.40 | 180.5 / 7.40 | 219.0 / 13.20 |
 | dec | 304 | **470.0** / 4.10 | 474.0 / 4.10 | 470.0 / 4.10 | 470.0 / 4.10 | 480.0 / 5.50 |
-| i2c | 1,342 | **1,561.5** / 15.00 | 1,572.0 / 15.40 | 1,575.5 / 15.00 | 1,627.5 / 15.00 | 1,597.0 / 23.40 |
-| int2float | 260 | 286.0 / 13.00 | **285.5** / 13.10 | 286.5 / 13.00 | 285.0 / 13.00 | 280.5 / 17.80 |
-| max | 2,865 | **3,605.0** / 203.70 | 3,849.5 / 208.50 | 3,718.5 / 203.70 | 3,656.0 / 203.70 | 3,306.0 / 422.90 |
-| multiplier | 27,061 | 38,431.5 / 204.70 | **34,320.0** / 207.40 | 39,138.5 / 204.70 | 38,123.0 / 204.70 | 29,449.5 / 388.30 |
-| priority | 978 | 1,222.0 / 193.10 | **1,217.0** / 193.10 | 1,215.0 / 193.10 | 1,273.5 / 193.10 | 1,231.0 / 261.20 |
-| router | 257 | 357.0 / 33.90 | **345.0** / 36.20 | 345.0 / 33.90 | 364.5 / 33.90 | 343.0 / 65.30 |
-| sin | 5,416 | **7,289.0** / 149.80 | 7,535.5 / 154.10 | 7,422.0 / 149.80 | 7,768.0 / 150.10 | 6,289.0 / 272.60 |
-| square | 18,484 | 24,689.0 / 193.30 | **24,148.0** / 199.00 | 24,301.5 / 193.30 | 24,484.0 / 193.70 | 23,056.5 / 301.00 |
-| voter | 13,758 | 27,159.0 / 54.40 | **26,237.5** / 55.60 | 28,251.5 / 54.40 | 27,196.5 / 55.40 | 18,268.0 / 102.30 |
-| **total** | 87,785 | 124,459.5 / 1364.80 | 119,474.0 / 1387.20 | 126,313.5 / 1364.80 | 124,243.0 / 1366.50 | 107,328.0 / 2358.40 |
+| i2c | 1,342 | **1,546.0** / 15.00 | 1,572.0 / 15.40 | 1,575.5 / 15.00 | 1,627.5 / 15.00 | 1,597.0 / 23.40 |
+| int2float | 260 | **284.5** / 13.00 | 285.5 / 13.10 | 286.5 / 13.00 | 285.0 / 13.00 | 280.5 / 17.80 |
+| max | 2,865 | **3,552.5** / 203.70 | 3,849.5 / 208.50 | 3,718.5 / 203.70 | 3,656.0 / 203.70 | 3,306.0 / 422.90 |
+| multiplier | 27,061 | 36,324.0 / 204.70 | **34,320.0** / 207.40 | 39,138.5 / 204.70 | 38,123.0 / 204.70 | 29,449.5 / 388.30 |
+| priority | 978 | **1,214.0** / 193.10 | 1,217.0 / 193.10 | 1,215.0 / 193.10 | 1,273.5 / 193.10 | 1,231.0 / 261.20 |
+| router | 257 | 357.5 / 33.90 | **345.0** / 36.20 | 345.0 / 33.90 | 364.5 / 33.90 | 343.0 / 65.30 |
+| sin | 5,416 | **7,417.0** / 149.80 | 7,535.5 / 154.10 | 7,422.0 / 149.80 | 7,768.0 / 150.10 | 6,289.0 / 272.60 |
+| square | 18,484 | 24,527.0 / 193.30 | **24,148.0** / 199.00 | 24,301.5 / 193.30 | 24,484.0 / 193.70 | 23,056.5 / 301.00 |
+| voter | 13,758 | **24,759.5** / 54.40 | 26,237.5 / 55.60 | 28,251.5 / 54.40 | 27,196.5 / 55.40 | 18,268.0 / 102.30 |
+| **total** | 87,785 | 119,872.5 / 1364.80 | 119,474.0 / 1387.20 | 126,313.5 / 1364.80 | 124,243.0 / 1366.50 | 107,328.0 / 2358.40 |
 
 Totals of other operating points (`--relax P`: required time P % above
 the delay-optimal one; `--no-perm`: one pin assignment per gate and
@@ -435,31 +436,34 @@ phases, as `&nf` without `-p`; `--supergates`: default supergates,
 | ABC `map` | 124,243.0 | 1366.50 | |
 | ABC `map` with `super -I 5 -L 2` | 141,298.0 | 975.40 | |
 | ABC `amap` | 107,328.0 | 2358.40 | |
-| ours, default | 124,459.5 | 1364.80 | 1.3 s |
-| ours, `--relax 1.6` | 118,668.0 | 1384.70 | 1.4 s |
-| ours, `--no-perm` | 117,745.0 | 1418.00 | 1.1 s |
-| ours, `--supergates` | 123,740.5 | 1206.50 | 5.6 s |
-| ours, `--supergates --relax 5` | 115,586.5 | 1264.20 | 5.9 s |
-| ours, `--supergates --relax 14` | 108,376.0 | 1366.70 | 6.4 s |
-| ours, `--area` | 100,729.0 | 1942.40 | 1.7 s |
+| ours, default | 119,872.5 | 1364.80 | 1.5 s |
+| ours, `--relax 1` | 110,060.5 | 1376.40 | 1.5 s |
+| ours, `--relax 1.6` | 108,801.5 | 1384.90 | 1.7 s |
+| ours, `--no-perm` | 112,867.0 | 1418.00 | 1.2 s |
+| ours, `--delay-start` (ABC's start cover) | 123,246.0 | 1364.80 | 1.5 s |
+| ours, `--supergates` | 119,189.0 | 1206.50 | 2.7 s |
+| ours, `--supergates --relax 5` | 106,359.5 | 1265.50 | 3.0 s |
+| ours, `--area` | 100,429.0 | 1941.70 | 1.7 s |
 | ABC `&dch; &nf` | 116,818.0 | 1134.00 | |
 | ABC `&dch; &nf -p` | 119,593.0 | 1095.10 | |
-| ours, `--dch` | 114,816.5 | 1097.50 | 2.3 s |
-| ours, `--dch --supergates` | 113,904.5 | 944.00 | 7.7 s |
+| ours, `--dch` | 108,057.0 | 1097.50 | 2.5 s |
+| ours, `--dch --supergates` | 110,996.0 | 944.00 | 4.0 s |
 
 Against the goal "not worse than `&nf` in total area and delay": the
-default dominates `&nf -p` (the same set of matches) and is 1.6 % faster
-but 4.2 % larger than default `&nf`, which keeps one pin assignment per
-gate and so trades delay for area; at `&nf`'s delay (`--relax 1.6`) ours
-is below `&nf` in both, and with supergates far below (`--supergates
---relax 5`: −3.3 % area, −8.9 % delay). Area-only mapping is below
-`amap` in both. Most of the default's remaining area gap is `multiplier`.
-The `--dch` rows compare flows (our `dch` and ABC's `&dch` build
-different choice networks), not mappers: with choices ours is below
-`&dch; &nf` in both (−1.7 % area, −3.2 % delay). Mapping time: 0.44 s for
-`multiplier` (27k ANDs), 1.3 s for all 15 designs (`cargo bench -p eda-map`:
-`map_multiplier` 436 ms, `map_sin` 123 ms, `matcher_cells` 12 ms,
-`supergates` 35 ms).
+default is 1.6 % faster than `&nf` at +0.3 % area (it was +4.2 % before
+A3.5); at `&nf`'s delay (`--relax 1`) it is 7.9 % smaller and still
+faster, and with supergates it is below `&nf` in both at its own
+delay-optimal point (−0.2 % area, −13.0 % delay). Area recovery starts
+from the delay round's area-flow cover rather than its delay cover (as
+ABC does, `--delay-start`): with all pin permutations the delay cover is
+heavy and its required times lock the recovery in — ABC `&nf -p` and
+our old default had non-monotone area–delay curves for that reason
+(ADR-022). Area-only mapping is below `amap` in both. The `--dch` rows
+compare flows, not mappers (our `dch` and ABC's `&dch` build different
+choice networks): ours is below `&dch; &nf` in both (−7.5 % area,
+−3.2 % delay). Mapping time: 1.5 s for all 15 designs (1.3 s before);
+with supergates 2.7 s (5.6 s before; area-flow rounds look at supergates
+only where no cell meets the required time).
 
 ### eda-map: sky130 mapping with NLDM timing (`--example epfl_cell --liberty`)
 
@@ -483,24 +487,31 @@ proven equivalent with `eda_verify::cec` and ABC's `cec`.
 | ABC `&nf -p` | 340,673.0 | 146,165.4 |
 | ABC `map` | 342,606.1 | 145,515.9 |
 | ABC `amap` | 292,671.9 | 208,726.4 |
-| ours, default | 345,642.7 | 142,240.4 |
-| ours, `--relax 0.5` | 342,200.7 | 141,551.6 |
-| ours, `--supergates --relax 2` | **325,846.3** | **135,708.5** |
-| ours, `--area` | 286,957.7 | 226,864.1 |
+| ours, default | **334,075.4** | **145,669.8** |
+| ours, `--relax 1` | 317,026.6 | 146,966.5 |
+| ours, `--supergates` | 335,304.1 | 133,183.0 |
+| ours, `--supergates --relax 2` | 308,463.3 | 144,615.1 |
+| ours, `--area` | 280,764.3 | 217,282.6 |
 | ABC `&dch; &nf` | 335,654.4 | 121,114.8 |
 | ABC `dch; map` | 327,923.2 | 119,115.5 |
-| ours, `--dch` | **325,704.9** | **114,911.1** |
+| ours, `--dch` | **310,849.4** | **115,611.6** |
 
 With the default unit-delay library (ABC `read_lib` without `-G`):
-ours 278,255.6 / 275,163.0, ABC `&nf` 279,513.1 / 253,207.9; with
-choices ours 262,749.5 / 182,722.1, ABC `&dch; &nf` 268,555.1 /
+ours 276,430.1 / 267,751.2, ABC `&nf` 279,513.1 / 253,207.9; with
+choices ours 264,132.1 / 187,928.6, ABC `&dch; &nf` 268,555.1 /
 196,012.5. Against `&nf`: with the NLDM-derived library our default is
-2.6 % faster at +1.2 % area, and with supergates or choices below `&nf`
-in both; with unit delays our area is 0.4 % smaller but the NLDM delay
-8.7 % larger (unit delays do not model real delay; level-equal choices
-break differently). The mapping is load-independent in both tools (no
-sizing or buffering). Mapping time 3.8 s for the 15 designs; matcher
-179,256 variants in ~30 ms.
+below `&nf` in both (−2.2 % area, −0.2 % NLDM delay; the whole
+relaxation curve dominates `&nf -R`), with supergates 8.8 % faster at
+−1.8 % area; with choices 7.4 % smaller than `&dch; &nf` and 4.5 %
+faster. The mapper's own (load-independent) delay is delay-optimal at
+every point; the NLDM delay also depends on the cover's loads, so the
+supergate and `--dch` points of A3.4 (325,846.3 / 135,708.5 with
+`--relax 2`, 325,704.9 / 114,911.1) are traded for smaller area at
+slightly higher NLDM delay. With unit delays our area is 1.1 % smaller
+but the NLDM delay 5.7 % larger (unit delays do not model real delay).
+The mapping is load-independent in both tools (no sizing or
+buffering). Mapping time 3.0 s for the 15 designs, supergates 5.1 s;
+matcher 179,256 variants in ~30 ms.
 
 ### eda-liberty: reading sky130_fd_sc_hd (`cargo bench -p eda-liberty --bench liberty`)
 

@@ -23,5 +23,6 @@
 | [019](ADR-019-lut-mapping.md) | eda-map: choice-aware priority cuts ranked by the mapper; LUT mapping as ABC `if` with a portfolio branch | Accepted |
 | [020](ADR-020-cell-mapping.md) | eda-map: standard-cell mapping with `&nf`-style matching, supergates and choices on the shared cut engine | Accepted |
 | [021](ADR-021-liberty-mapping.md) | eda-map: Liberty libraries, NLDM-derived delays and NLDM timing | Accepted |
+| [022](ADR-022-cell-area-recovery.md) | eda-map: cell-mapping area recovery from the area-flow cover | Accepted |
 | [030](ADR-030-liberty.md) | eda-liberty: hand-written Liberty reader with a normalised semantic model | Accepted |
 | [031](ADR-031-verilog-frontend.md) | eda-frontend: token-level preprocessor, explicit-stack parser, flat AST | Accepted |

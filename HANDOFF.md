@@ -22,8 +22,8 @@ Cargo.toml  Cargo.lock  rust-toolchain.toml  rustfmt.toml  clippy.toml  deny.tom
 LICENSE-APACHE  LICENSE-MIT  README.md  HANDOFF.md
 .github/workflows/ci.yml        ci/bench-compare.sh
 supply-chain/{config.toml,audits.toml,imports.lock}      # cargo-vet
-docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-021,ADR-030,ADR-031}
-docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.1,HANDOFF-A3.1,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3,STATUS-A3.4,HANDOFF-A3.4,STATUS-B,HANDOFF-B}.md
+docs/{algorithms.md,api-contracts.md,rl-env-plan.md,parallel-plan.md}  docs/adr/{README.md,ADR-001…ADR-022,ADR-030,ADR-031}
+docs/parallel/{A3-PLAN,STATUS-A,STATUS-A3.1,HANDOFF-A3.1,STATUS-A3.2,HANDOFF-A3.2,STATUS-A3.3,HANDOFF-A3.3,STATUS-A3.4,HANDOFF-A3.4,STATUS-A3.5,HANDOFF-A3.5,STATUS-B,HANDOFF-B}.md
 fuzz/{Cargo.toml,fuzz_targets/{aiger_ascii,aiger_binary,blif,dimacs_solve,drat_parse,genlib,liberty,verilog}.rs}
 crates/eda-core/src/{lib,arena,bitset,diag,hash,index,intern,par,rng,telemetry,units}.rs
 crates/eda-query/src/lib.rs   tests/incremental_props.rs
@@ -226,7 +226,11 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
   tables is proven equivalent with `eda_verify::cec` on
   `CellNetlist::to_aig`. Delays are load-independent
   (`Pin::delay` = max block delay); area recovery keeps the delay of the
-  delay round (or the given target). Deterministic, single-threaded.
+  delay round (or the given target, `CellMapStats::required`) from either
+  start cover (`RecoveryStart::AreaFlow` default, `DelayCover` = ABC):
+  the cover takes the first of A, D and the delay round's implementation
+  P that meets the required time, and P always does (ADR-022).
+  Deterministic, single-threaded.
   `to_blif` output is read by ABC after `read_genlib` (`.gate` lines,
   inputs `pi<i>`, outputs `po<i>`).
 * **Liberty mapping.** `from_liberty` keeps Liberty cell names, pin names
@@ -293,6 +297,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 | 019 | `eda-map`: one priority-cut engine with choices ranked by the mapper (`CutRanking`), flat recycled arena; LUT flow = ABC `if` (delay, preprocessing, area flow, exact area under required times) plus a portfolio branch; complemented outputs materialised |
 | 020 | `eda-map` cell mapping: genlib library model (load-independent pin delays), `&nf`-style Boolean matching of all pin permutations and phases with phase-aware dominance, supergates, ABC `&nf` flow (D/A per phase, area flow, exact area) on the shared cut engine, mapped BLIF for ABC cross-checks |
 | 021 | `eda-map` Liberty libraries: ABC `read_lib` derivation (unit delay by default, `-G` NLDM-derived delays per function class), worst-case arc merging, NLDM static timing with ABC `stime` conventions; multi-output cells skipped |
+| 022 | Cell-mapping area recovery starts from the delay round's area-flow cover (ABC: delay cover), delay-round implementation as the sound fallback, A among implementations meeting the required time, three exact-area rounds, supergates only where cells miss the required time in area-flow rounds; delay-optimal default kept |
 | 030 | `eda-liberty`: hand-written iterative lexer/parser (flat SoA tree, spans), semantic model normalised to ps/fF/mW at parse time, Liberty precedence, cell variables for state expressions, transposed NLDM tables, explicit `Unsupported` for buses/banks/3-D tables |
 | 031 | `eda-frontend` core: token-level preprocessor with physical/call-site spans and expansion records, recursion check through the expansion chain and size limits; explicit-stack automata for expressions (1364-2005 precedence), statements and generate items; flat `u32`-id AST; recovery at statement/item level; `ParseFile` query with include lookups as inputs |
 
@@ -316,7 +321,7 @@ pub fn mutate::random_rewrite(aig, seed, percent) -> Aig;  pub fn mutate::inject
 
 ## 7. Quality status
 
-* `cargo test --workspace`: **372 tests pass** (unit, integration,
+* `cargo test --workspace`: **374 tests pass** (unit, integration,
   proptest, doctests incl. README snippets); with `--features cadical` the
   CaDiCaL cross-checks pass too. `DRAT_TRIM` set: proofs accepted by
   `drat-trim` (text + binary).
@@ -405,14 +410,14 @@ Order and mandatory interfaces:
    cuts, `lut::map` as ABC `if`; EPFL 18,035 LUTs against ABC `if -K 6`
    19,708 at equal depth; ADR-019); standard-cell mapping on genlib
    libraries (A3.3: matching, supergates, `map_cells`; ADR-020; own
-   37-cell library: area/delay 124,460 / 1,364.8 against ABC `&nf`
-   119,474 / 1,387.2, and 118,668 / 1,384.7 with 1.6 % delay
-   relaxation); `dch` faster than ABC (A3.1: 4.8 s against 6.9 s,
+   37-cell library after A3.5's area recovery (ADR-022): area/delay
+   119,873 / 1,364.8 against ABC `&nf` 119,474 / 1,387.2, and
+   110,061 / 1,376.4 with 1 % delay relaxation); `dch` faster than ABC (A3.1: 4.8 s against 6.9 s,
    ADR-018). API in `docs/api-contracts.md`. sky130hd (A3.4, ADR-021):
    Liberty libraries derived as ABC `read_lib`, NLDM timing equal to ABC
-   `stime`; EPFL with NLDM-derived delays: default 345,643 µm² /
-   142,240 ps against ABC `&nf` 341,593 / 146,018, supergates 325,846 /
-   135,709, `dch` 325,705 / 114,911 (ABC `&dch; &nf` 335,654 / 121,115).
+   `stime`; EPFL with NLDM-derived delays: default 334,075 µm² /
+   145,670 ps against ABC `&nf` 341,593 / 146,018, `dch` 310,849 /
+   115,612 (ABC `&dch; &nf` 335,654 / 121,115).
    Open: load-aware sizing and buffering, multi-output cells, wire-load
    models in `eda-liberty`.
    Original brief: priority-cut LUT and standard-cell mapping with

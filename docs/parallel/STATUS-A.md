@@ -30,9 +30,9 @@
   Verilog preprocessor, lexer, parser, AST; picorv32 and yosys
   `tests/simple` 106/106 parse (re-checked by the coordinator). B3
   (elaboration) not started.
-* In progress (one agent session): **A3.5**
-  (default-mode cell-mapping area against ABC `&nf`, mostly `multiplier`;
-  `claude/a3-5-cell-area`, ADR-022).
+* **A3.5** merged (`claude/a3-5-cell-area` f199892, ADR-022): default
+  cell-mapping area against ABC `&nf` (see the A3 section).
+* No agent session is running.
 
 ## A1 — `eda-egraph` (done)
 
@@ -144,6 +144,16 @@ of ours CEC-proven (tables in `README.md`).
   124,460 / 1,364.8 (dominates `&nf -p` 126,314 / 1,364.8); `--relax 1.6`
   118,668 / 1,384.7 against `&nf` 119,474 / 1,387.2; with `dch`
   114,817 / 1,097.5 against `&dch; &nf` 116,818 / 1,134.0.
+* **A3.5 cell-mapping area recovery** (ADR-022): the gap to `&nf` was
+  not the lower delay target but the start cover: recovery started from
+  the delay round's cover, heavy with all pin permutations, and its
+  required times kept it near that cover (ABC `&nf -p` has the same
+  defect). Recovery now starts from the area-flow cover, with the delay
+  round's implementation as the sound fallback. Genlib default
+  119,873 / 1,364.8 (was 124,460; `&nf` 119,474 / 1,387.2), `--relax 1`
+  110,061 / 1,376.4; supergates 2.7 s (was 5.6 s); sky130 default
+  334,075 / 145,670 below `&nf` 341,593 / 146,018 in both. Re-checked
+  by the coordinator on both libraries with ABC.
 
 * **A3.4 Liberty libraries and sky130hd** (ADR-021):
   `cell::from_liberty` derives the mapper library as ABC `read_lib`
