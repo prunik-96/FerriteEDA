@@ -1,0 +1,8 @@
+msrv = "1.88"
+# Tests and benches may use unwrap/expect on fixtures they construct themselves.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+avoid-breaking-exported-api = false
+too-many-arguments-threshold = 9
+cognitive-complexity-threshold = 60

@@ -1,0 +1,7 @@
+# The development toolchain is pinned for reproducible builds (ADR-008).
+# The minimum supported Rust version (MSRV) is `rust-version` in Cargo.toml
+# and is verified by the `msrv` CI job.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
