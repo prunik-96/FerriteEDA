@@ -58,6 +58,29 @@ final Verilog → sky130hd flow (A needs B's frontend).
    `forbid(unsafe_code)`, `thiserror` in libraries, no panics on user
    input, SoA + `u32` indices, iterative traversals, determinism, rustdoc
    with complexity + source, CHECKPOINT after each crate.
+7. **Agent sessions.** One agent session runs at a time; the next one
+   starts only after the previous one has reported and been merged. A
+   track's next milestone goes to the session that did its last one (it
+   keeps its context), not to a new session. The coordinator re-runs
+   `ci/local.sh` and the agent's headline numbers before every merge and
+   pushes only when `ci/local.sh` exits 0.
+8. **Cloud environment.** Agent sessions run in the personal cloud
+   environment "FerriteEDA", whose setup script installs, once per
+   container, everything the gates and the reference comparisons need:
+
+   | What | Where | Environment variable |
+   |---|---|---|
+   | Rust 1.97.0 (pinned), 1.88 (MSRV), nightly (fuzz) | rustup | — |
+   | `cargo-deny` 0.22.3, `cargo-vet` 0.10.5, `cargo-fuzz` 0.13.2 | `/usr/local/bin` | — |
+   | Yosys 0.33 (Ubuntu package): golden reference for B3 | `PATH` | — |
+   | ABC `ff1075f` | `/opt/ferrite/abc/abc`, `abc` on `PATH` | — |
+   | drat-trim `2e3b2dc` | `/opt/ferrite/drat-trim/drat-trim` | `DRAT_TRIM` |
+   | sky130_fd_sc_hd tt Liberty (ORFS `122fe36`, checked by SHA-256) | `/opt/ferrite/sky130hd/` | `SKY130_HD_LIB` |
+   | picorv32 `ef203c2` | `/opt/ferrite/picorv32` | `PICORV32_DIR`, `PICORV32_V` |
+   | yosys `tests/simple` (`f67048a`) | `/opt/ferrite/yosys-tests/tests/simple` | `YOSYS_SIMPLE_DIR` |
+
+   None of these files is ever committed (the repository is public; the
+   Liberty file alone is 12.8 MB).
 
 ## 2. Contracts fixed now (so both tracks can code against them)
 

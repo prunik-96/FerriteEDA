@@ -32,7 +32,10 @@
   (elaboration) not started.
 * **A3.5** merged (`claude/a3-5-cell-area` f199892, ADR-022): default
   cell-mapping area against ABC `&nf` (see the A3 section).
-* No agent session is running.
+* No agent session is running. From now on one agent session runs at a
+  time, in the cloud environment "FerriteEDA" (`docs/parallel-plan.md`
+  §1, rules 7–8). Next: B3 (elaboration, golden tests vs Yosys), given
+  to the B2 session.
 
 ## A1 — `eda-egraph` (done)
 
