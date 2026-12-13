@@ -146,7 +146,10 @@ pub fn shrink_support(t: u64) -> (u64, [u8; MAX_CELL_INPUTS], usize) {
 pub struct Matcher {
     pin_permutations: bool,
     gates: Vec<Gate>,
-    table: FxHashMap<u64, (u32, u32)>,
+    /// Per function: first variant, number of variants, number of them
+    /// that are library cells' (they come first).
+    table: FxHashMap<u64, (u32, u32, u32)>,
+    num_cell_gates: u32,
     matches: Vec<Match>,
     inverter: CellId,
     inv_area: f32,
@@ -209,11 +212,13 @@ impl Matcher {
                 gates.push(g);
             }
         }
+        let num_cell_gates = gates.len() as u32;
         gates.extend(extra);
         let mut m = Self {
             pin_permutations,
             gates,
             table: FxHashMap::default(),
+            num_cell_gates,
             matches: Vec::new(),
             inverter,
             inv_area: inv.area as f32,
@@ -298,8 +303,15 @@ impl Matcher {
         for t in keys {
             if let Some(b) = buckets.remove(&t) {
                 let start = self.matches.len() as u32;
+                // Variants are pushed in gate order and the dominance
+                // filter keeps their order, so the cells' variants come
+                // before the extra gates'.
+                let cells = b
+                    .iter()
+                    .take_while(|x| x.gate < self.num_cell_gates)
+                    .count() as u32;
                 self.matches.extend_from_slice(&b);
-                self.table.insert(t, (start, b.len() as u32));
+                self.table.insert(t, (start, b.len() as u32, cells));
             }
         }
     }
@@ -311,7 +323,7 @@ impl Matcher {
     #[must_use]
     pub fn lookup(&self, truth: u64) -> &[Match] {
         match self.table.get(&truth) {
-            Some(&(s, n)) => &self.matches[s as usize..(s + n) as usize],
+            Some(&(s, n, _)) => &self.matches[s as usize..(s + n) as usize],
             None => &[],
         }
     }
@@ -323,9 +335,30 @@ impl Matcher {
     #[must_use]
     pub fn lookup_range(&self, truth: u64) -> std::ops::Range<u32> {
         match self.table.get(&truth) {
-            Some(&(s, n)) => s..s + n,
+            Some(&(s, n, _)) => s..s + n,
             None => 0..0,
         }
+    }
+
+    /// As [`Self::lookup_range`], split into the variants of library cells
+    /// and those of the extra gates (supergates), in this order: the
+    /// mapper's area-flow rounds look at supergates only where cells are
+    /// not fast enough ([`super::CellMapOptions::lazy_supergates`]).
+    ///
+    /// Complexity: `O(1)` expected.
+    #[must_use]
+    pub fn lookup_split(&self, truth: u64) -> [std::ops::Range<u32>; 2] {
+        match self.table.get(&truth) {
+            Some(&(s, n, c)) => [s..s + c, s + c..s + n],
+            None => [0..0, 0..0],
+        }
+    }
+
+    /// Number of gates that are library cells (the first ones of
+    /// [`Self::gates`]; the extra gates follow).
+    #[must_use]
+    pub fn num_cell_gates(&self) -> usize {
+        self.num_cell_gates as usize
     }
 
     /// All variants, grouped by function.
