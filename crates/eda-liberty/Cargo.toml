@@ -1,0 +1,26 @@
+[package]
+name = "eda-liberty"
+description = "FerriteEDA Liberty (.lib) reader: hand-written iterative lexer and parser, semantic layer with units, cells, pins, Boolean functions, NLDM timing and power tables, flip-flops, latches and tri-state outputs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+eda-core.workspace = true
+eda-ir.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "liberty"
+harness = false
+
+[lints]
+workspace = true
